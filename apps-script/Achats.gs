@@ -90,7 +90,11 @@ const PENNYLANE = {
 // Rapprochement Drive ↔ Pennylane
 const ACHATS_RAP = {
   TOLERANCE: 0.05,                 // écart de montant HT accepté entre les deux sources (quelques centimes)
-  JOURS: 31,                       // écart de date accepté quand le n° de pièce ne peut pas être rapproché
+  JOURS: 3,                        // écart de date accepté quand le n° de pièce ne peut pas être rapproché
+                                   // (31 j jusqu'au 30/11/2026 : la facture Crouzil du 25/11, 15 fûts à
+                                   // 1 280,09 €, a été prise pour un doublon de celle du 02/11, même montant
+                                   // et même livraison, et sortie du total. Deux commandes identiques à
+                                   // trois semaines d'écart sont la règle chez un fournisseur régulier.)
   MARQUE: 'hors total',            // mot-clé lu par la formule du 📊 TABLEAU DE BORD
   GARDER: 'garder',                // écrit à la main dans CONTRÔLE : ligne jamais marquée par le script
   ECOCUPS: '606300000',            // parc réutilisable : hors coût matière et hors CA
@@ -543,7 +547,10 @@ function achatsRapprocher_(refsPL) {
       const ancien = String(r[iCtrl] || '').trim();
       if (ancien && new RegExp('^' + ACHATS_RAP.GARDER, 'i').test(ancien)) return;   // forcé à la main : on n'y touche pas
       const mt = achatsNum_(r[iMt]), date = achatsJour_(r[iDate]), lib = String(r[iLib] || '');
-      const refs = String(r[iPc] || '') + ' ' + lib + ' ' + String((refsPL || {})[String(r[iId])] || '');
+      // « écriture 35723640991744 » est l'identifiant Pennylane de l'écriture, pas un n° de facture :
+      // il ne doit ni servir de clé ni contredire celle d'une facture Drive.
+      const refs = (String(r[iPc] || '') + ' ' + lib + ' ' + String((refsPL || {})[String(r[iId])] || ''))
+        .replace(/https?:\/\/\S+/gi, ' ').replace(/[ée]criture\s*\d+/gi, ' ');
       const cles = achatsClesPiece_(refs);
       let g = null, motif = '';
       // 1. même pièce (une ou plusieurs lignes Drive de la même facture) et même montant HT
@@ -557,13 +564,21 @@ function achatsRapprocher_(refsPL) {
       });
       // 2. pièce non rapprochable (Pennylane ne renvoie que le libellé) : montant HT identique
       //    au total d'une facture Drive, à moins d'un mois d'écart
+      //    Si la ligne Pennylane porte un n° de facture, il doit être celui de la facture Drive.
+      //    Entre plusieurs factures de même montant, la plus proche en date.
       if (!g) {
+        let best = null, bestJ = 9999;
         Object.keys(groupes).forEach(function (c) {
           const cand = groupes[c];
-          if (g || cand.utilise || Math.abs(cand.total - mt) > ACHATS_RAP.TOLERANCE) return;
-          const proche = cand.dates.some(function (x) { return achatsEcartJours_(x, date) <= ACHATS_RAP.JOURS; });
-          if (proche) { g = cand; motif = 'montant et date'; }
+          if (cand.utilise || Math.abs(cand.total - mt) > ACHATS_RAP.TOLERANCE) return;
+          // Refus seulement si une clé Pennylane désigne une AUTRE facture Drive (un n° de journal
+          // ou une date dans le libellé ne doit pas bloquer le rapprochement)
+          const kc = cles.filter(function (k) { return parCle[k]; });
+          if (kc.length && !kc.some(function (k) { return cand.cles[k]; })) return;
+          const j = Math.min.apply(null, cand.dates.map(function (x) { return achatsEcartJours_(x, date); }));
+          if (j <= ACHATS_RAP.JOURS && j < bestJ) { best = cand; bestJ = j; }
         });
+        if (best) { g = best; motif = 'montant et date'; }
       }
       let txt = '';
       if (g) {

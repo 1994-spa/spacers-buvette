@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.11.21-caisse</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.11.30-audit</p>
     </div>
   </div>
 </div>
@@ -1886,7 +1886,9 @@ function afficherRapport() {
   ouvrir('m-bilan');
 }
 // Inventaire de fin : on compte ce qui reste (fûts pleins + fût entamé, bouteilles)
-function produitsInventaire() { return stockSuivi() ? suivis().filter(p => !LITRES[p.ref] && aStock(p.ref)) : []; }
+// Un produit vendu sans avoir été préparé (Coca Zéro et sirop à Paris, ajoutés en cours de saison)
+// doit aussi être compté : sinon le serveur le voit « non compté » et l'inventaire reste partiel.
+function produitsInventaire() { return stockSuivi() ? suivis().filter(p => !LITRES[p.ref] && (aStock(p.ref) || consomme(p.ref) > 0)) : []; }
 function inventaireHtml(cl) {
   if (!stockSuivi()) return '';
   const inv = cl ? (cl.inventaire || {}) : (brouillon().inv || {}), nc = cl ? !!cl.nonCompte : invNonCompte, dis = cl || nc ? 'disabled' : '';
@@ -2083,9 +2085,15 @@ function cloturerCaisse() {
   envoyerVentes();
   afficherRapport();
   // On nomme les deux clôtures : le bénévole doit savoir laquelle il vient de faire.
-  info(nonCompte
+  // Ventes encore dans la tablette : à Paris, la Buvette 1 n'a envoyé son match que deux jours plus
+  // tard, et tous les chiffres du lendemain matin étaient faux. Le bénévole doit le savoir AVANT de
+  // ranger la tablette.
+  // (les toutes dernières ventes attendent DELAI_ANNUL avant de partir : on ne s'alarme que hors ligne ou au-delà d'une minute)
+  const reste = (navigator.onLine === false || state.outbox.some(v => Date.now() - Date.parse(v.ts) > 60000)) ? state.outbox.length : 0;
+  info((nonCompte
     ? '🔒 Caisse clôturée · 📦 marchandise : comptage raté déclaré (stock théorique repris)'
-    : '🔒 Caisse clôturée · 📦 marchandise comptée');
+    : '🔒 Caisse clôturée · 📦 marchandise comptée')
+    + (reste ? ' · ⚠️ ' + reste + ' vente' + (reste > 1 ? 's' : '') + ' pas encore envoyée' + (reste > 1 ? 's' : '') + ' : laisse la tablette allumée près du wifi jusqu\'à ce que le voyant passe au vert' : ''));
 }
 // Clôture caisse sans inventaire : même envoi, stock théorique (comme la case « je ne peux pas compter »)
 function cloturerCaisseSeule() { invNonCompte = true; cloturerCaisse(); if (!state.clotures[state.tab]) invNonCompte = false; }

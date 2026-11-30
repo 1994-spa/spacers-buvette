@@ -287,14 +287,6 @@ function pilotageInstallerDeclencheur() {
 //    tombe, TOUS les déclencheurs s'arrêtent jusqu'au lendemain, la liaison des billets
 //    comprise, un samedi de match. C'est le point de défaillance unique de cette
 //    architecture : un compteur invisible qui désactive tout le reste.
-//    La borne était à 6 heures : c'était trop, et par méconnaissance du coût réel. Le
-//    premier passage mesuré en production, le 25/11 à 15h00, a fait l'instantané, la
-//    liste des billets ET celle des abonnés en 5 SECONDES. Les 40 à 160 s relevées sur
-//    les requêtes venaient de l'empilement, pas du parcours lui-même. À 5 s le passage,
-//    rafraîchir toutes les 30 minutes coûte 5 minutes de déclencheur par jour — et le
-//    tableau de bord n'affiche plus des ventes de billets vieilles d'une demi-journée
-//    dans la semaine qui précède un match, ce qui était un recul pour le suivi des
-//    800 payants.
 // 3. RIEN POUR UN MATCH DÉJÀ JOUÉ. Tant que la préparation du match suivant n'est pas
 //    enregistrée, le match actif est celui du week-end dernier : on repayait sans fin
 //    le parcours des billets que plus aucune tablette ne lira.
@@ -317,6 +309,8 @@ function pilotageRechauffer() {
   if (suivant && !cibles.some(function (x) { return x.id === suivant.id; })) cibles.push(suivant);
   const jourDeMatch = cibles.some(function (x) { return x.dateMatch === auj; });
   const AGE = jourDeMatch ? 240000 : 1800000;       // 4 min un jour de match, 30 min sinon
+  // (6 h auparavant : le premier passage mesuré en production le 25/11 a pris 5 s ; à ce coût,
+  // 30 minutes valent 5 min de déclencheur par jour et le suivi des 800 payants reste frais.)
 
   const faits = [];
   cibles.forEach(function (ev) {
@@ -2148,7 +2142,8 @@ function pilotageDetailBuvette(silencieux) {
       return;
     }
     if (type !== 'VENTE' && type !== 'ANNULATION') return;
-    const ttc = Number(r[V['CA_HT']]) || 0, ht = ttc / (1 + tauxTva(ref));   // colonne CA_HT = montant encaissé TTC
+    // colonne CA_HT = montant encaissé TTC ; HT à 20 % pour toute la buvette (règle BGH, 30/11/2026)
+    const ttc = Number(r[V['CA_HT']]) || 0, ht = ttc / (1 + (typeof TVA_BUVETTE === 'number' ? TVA_BUVETTE : tauxTva(ref)));
     if (estAlcool(ref)) { a.alcTTC += ttc; a.alcHT += ht; } else { a.saTTC += ttc; a.saHT += ht; }
   });
 
@@ -2162,6 +2157,20 @@ function pilotageDetailBuvette(silencieux) {
     if (pay === 'CB') { a.consCB += cp; a.rembCB += cr; }
     else if (pay === 'ESP' && !sansCaisse) { a.consESP += cp; a.rembESP += cr; a.soldeEsp += tot; a.mouv.push([new Date(r[W['Horodatage']]).getTime() || 0, tot]); }
   });
+
+  // CA ramené aux tickets encaissés quand le détail produit s'en écarte (Code.gs, correctionsCaTickets_) :
+  // boissons offertes écrites plein tarif à Tours, détail manquant d'une vente.
+  try {
+    const corr = typeof correctionsCaTickets_ === 'function' ? correctionsCaTickets_() : {};
+    const tx = typeof TVA_BUVETTE === 'number' ? TVA_BUVETTE : 0.2;
+    Object.keys(corr).forEach(function (m) {
+      if (!infos[m]) return;
+      Object.keys(corr[m]).forEach(function (b) {
+        const a = get(m, b), x = corr[m][b];
+        a.alcTTC -= x.alc; a.alcHT -= x.alc / (1 + tx); a.saTTC -= x.sa; a.saHT -= x.sa / (1 + tx);
+      });
+    });
+  } catch (e) { Logger.log('Détail buvette, correction tickets : ' + e.message); }
 
   // ⚙️ écocups non remboursés : plus d'espèces, ou récupérés sans que personne demande l'euro
   const nr = lire(ss.getSheetByName(PIL_NR_TAB)), N = nr.h;

@@ -543,9 +543,13 @@ function construireTableauDeBord_(saisonForcee) {
   const sansDoublon = 'ISERROR(SEARCH("hors total",' + AC + 'J2:J))';
   const ecocups = '((' + AC + 'D2:D="606300000")+(' + AC + 'D2:D=606300000))';
   const saisonAc = '(' + AC + 'F2:F=$B$4)';
+  const ACHATS_HORS_CO2 = 'ISERROR(SEARCH("CO2",' + AC + 'K2:K))';
   const lignes = [
-    ['Achats boissons facturés (Drive ↔ Pennylane, hors doublons et écocups)',
-      '=SUMPRODUCT(' + saisonAc + '*(1-' + ecocups + ')*' + sansDoublon + '*N(' + AC + 'E2:E))', '+'],
+    // CO2 et frais de gestion (QUANTITÉ « CO2 … ») : achetés, mais hors prix du fût, donc jamais
+    // consommés dans le coût matière. Les garder ici creusait l'écart de leur montant à chaque
+    // livraison (315,30 € le 19/11). Ils sont montrés à part, sous l'écart.
+    ['Achats boissons facturés (Drive ↔ Pennylane, hors doublons, écocups, CO2 et frais)',
+      '=SUMPRODUCT(' + saisonAc + '*(1-' + ecocups + ')*' + sansDoublon + '*' + ACHATS_HORS_CO2 + '*N(' + AC + 'E2:E))', '+'],
     ['Stock au début de la saison (valeur HT, à saisir une fois) — amorce le PMP', '', '+'],
     ['Coût matière consommé aux matchs', '=SUMIFS(' + S('COÛT MATIÈRE €') + ',' + cond + ')', '−'],
     ['Conso bénévoles', '=SUMIFS(' + S('CONSO BÉNÉVOLES €') + ',' + cond + ')', '−'],
@@ -553,8 +557,8 @@ function construireTableauDeBord_(saisonForcee) {
     ['ÉCART NON EXPLIQUÉ', '=B' + (r3 + 1) + '+B' + (r3 + 2) + '-B' + (r3 + 3) + '-B' + (r3 + 4) + '-B' + (r3 + 5), '→'],
     ['dont doublons Pennylane écartés (facture déjà saisie en Facture Drive)',
       '=SUMPRODUCT(' + saisonAc + '*(1-' + sansDoublon + ')*N(' + AC + 'E2:E))', 'ℹ'],
-    ['dont écocups 606300000 écartés (parc réutilisable, hors boissons)',
-      '=SUMPRODUCT(' + saisonAc + '*' + ecocups + '*N(' + AC + 'E2:E))', 'ℹ'],
+    ['dont écocups 606300000 et CO2 / frais écartés (parc réutilisable, consommables hors fût)',
+      '=SUMPRODUCT(' + saisonAc + '*(' + ecocups + '+(1-' + ecocups + ')*(1-' + ACHATS_HORS_CO2 + '))*N(' + AC + 'E2:E))', 'ℹ'],
   ];
   lignes.forEach(function (l, i) {
     const r = r3 + 1 + i;

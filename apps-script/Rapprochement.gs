@@ -27,7 +27,7 @@ const RAP_COLS = [
   ['match', 'MATCH'], ['date', 'DATE'], ['adv', 'ADVERSAIRE'], ['ligne', 'LIGNE'],
   ['ca', 'CA BOISSONS TTC €', '€'], ['caCB', 'dont payé CB €', '€'], ['caESP', 'dont payé espèces €', '€'],
   ['consCB', 'CONSIGNES NETTES PAYÉES CB €', '€'], ['cbTab', 'CB ENREGISTRÉE TABLETTES €', '€'],
-  ['tpe', 'TICKET TPE (clôture) €', '€'], ['remise', 'REMISE CB PENNYLANE €', '€'], ['ecart', 'ÉCART CB € (Pennylane − tablettes)', '€'],
+  ['tpe', 'TICKET TPE (clôture) €', '€'], ['remise', 'REMISE CB PENNYLANE TTC €', '€'], ['ecart', 'ÉCART CB € (Pennylane − tablettes)', '€'],
   ['statut', 'STATUT'], ['compte', 'COMPTE'], ['libelle', 'ÉCRITURE PENNYLANE'],
 ];
 
@@ -56,6 +56,24 @@ function rapLignesFenetre_(depuis, jusqua) {
     cursor = res.next_cursor;
   }
   return { lignes: out, comptes: comptes };
+}
+// 09/11/2026 — Pennylane enregistre la remise buvette en HT sur 707100000 (ex. B1 Sète 1 017,33 € HT = 1 220,80 € TTC
+// encaissés sur le TPE) ; la TVA est sur une autre ligne de la même écriture (44571…). Pour comparer avec la CB
+// des tablettes (TTC), on ajoute à chaque ligne buvette sa part de la TVA collectée de son écriture.
+// Écriture sans ligne de TVA = montant déjà TTC, gardé tel quel.
+function rapTTC_(buv, toutes) {
+  const parEcr = {};
+  toutes.forEach(function (l) {
+    if (!l.entryId) return;
+    const e = parEcr[l.entryId] = parEcr[l.entryId] || { tva: 0, ht: 0 };
+    if (/^4457/.test(l.compte)) e.tva += l.montant;
+    else if (/^70/.test(l.compte)) e.ht += l.montant;
+  });
+  return buv.map(function (l) {
+    const e = l.entryId && parEcr[l.entryId];
+    if (!e || !e.tva || !e.ht) return l;
+    return Object.assign({}, l, { ht: l.montant, montant: Math.round(l.montant * (1 + e.tva / e.ht) * 100) / 100 });
+  });
 }
 function rapDuCompte_(lignes, numero) {
   const court = String(numero).replace(/0+$/, '');   // 707100000 ou 7071 selon le plan de comptes
@@ -142,7 +160,7 @@ function rapprochementCB(silencieux) {
   let pl = { buv: [], bou: [], bil: [] }, erreurPl = '', lus = '';
   try {
     const f = rapLignesFenetre_(depuis, jusqua);
-    pl.buv = rapDuCompte_(f.lignes, RAP.BUVETTE);
+    pl.buv = rapTTC_(rapDuCompte_(f.lignes, RAP.BUVETTE), f.lignes);
     pl.bou = rapDuCompte_(f.lignes, RAP.BOUTIQUE);
     pl.bil = rapDuCompte_(f.lignes, RAP.BILLETTERIE);
     const ms = matchs.map(function (m) { return infos[m]; });
@@ -168,6 +186,11 @@ function rapprochementCB(silencieux) {
     const buvs = Object.keys(acc[m]);
     ecr.forEach(function (l) { const b = rapBuvette_(l); if (b && buvs.indexOf(b) < 0) { buvs.push(b); get(m, b); } });
     const tot = { ca: 0, caCB: 0, consCB: 0, cbTab: 0, tpe: 0, nTpe: 0, remise: 0, nRem: 0 };
+    // Ticket TPE identique à celui d'une autre buvette du même match : recopie probable (Paris,
+    // B2 = B1 = 680,10 €). Signalé ici et écarté du calcul de l'écart CB de 📅 MATCHS.
+    const parTicket = {};
+    Object.keys(clo).forEach(function (b) { const t = clo[b] && Number(clo[b].tpe); if (t > 0) (parTicket[r2(t)] = parTicket[r2(t)] || []).push(b); });
+    const resume = {};
     const lignesBuv = buvs.sort().map(function (b) {
       const a = acc[m][b], mine = ecr.filter(function (l) { return rapBuvette_(l) === b; });
       const remise = mine.length ? r2(mine.reduce(function (s, l) { return s + l.montant; }, 0)) : '';
@@ -175,8 +198,14 @@ function rapprochementCB(silencieux) {
       ['ca', 'caCB', 'consCB', 'cbTab'].forEach(function (k) { tot[k] += a[k]; });
       if (tpe !== '') { tot.tpe += tpe; tot.nTpe++; }
       if (remise !== '') { tot.remise += remise; tot.nRem++; }
+      // Recopie : ticket identique à celui d'une autre buvette ET plus éloigné de sa propre CB tablette
+      const double = tpe !== '' && (parTicket[tpe] || []).length > 1 && parTicket[tpe].some(function (x) {
+        return x !== b && acc[m][x] && Math.abs(tpe - acc[m][x].cbTab) < Math.abs(tpe - a.cbTab);
+      });
+      resume[b] = { remise: remise === '' ? null : remise, cbTab: r2(a.cbTab), tpe: tpe === '' ? null : tpe, tpeDouble: double };
       return ligne(Object.assign({}, base, { ligne: b, ca: r2(a.ca), caCB: r2(a.caCB), caESP: r2(a.ca - a.caCB), consCB: r2(a.consCB),
-        cbTab: r2(a.cbTab), tpe: tpe, remise: remise, ecart: remise === '' ? '' : r2(remise - a.cbTab), statut: statut(remise, a.cbTab),
+        cbTab: r2(a.cbTab), tpe: tpe, remise: remise, ecart: remise === '' ? '' : r2(remise - a.cbTab),
+        statut: statut(remise, a.cbTab) + (double ? ' · ⚠️ ticket TPE identique à ' + parTicket[tpe].filter(function (x) { return x !== b; }).join(', ') + ' (recopie ?)' : ''),
         compte: mine.length ? RAP.BUVETTE : '', libelle: mine.map(function (l) { return rapTexte_(l) + ' (' + l.date + ')'; }).join(' · ') }));
     });
     // Écritures buvette du match sans buvette lisible dans le libellé
@@ -188,6 +217,9 @@ function rapprochementCB(silencieux) {
       libelle: sansBuv.length ? '⚠️ sans n° de buvette : ' + sansBuv.map(function (l) { return rapTexte_(l); }).join(' · ') : '' })));
     styles.push('match');
     lignesBuv.forEach(function (l) { out.push(l); styles.push('buv'); });
+    // Résumé lu par majMatchs (Code.gs) : écart CB par la remise Pennylane, recette du désoiffeur.
+    // Pas d'écriture si Pennylane n'a pas répondu : on garderait sinon des remises vides.
+    if (!erreurPl) { try { pilSetProp_('PIL_RAPCB_' + m, { calcule: new Date().toISOString(), buv: resume }); } catch (e) {} }
     // Autres remises du jour de match (pour retrouver le total crédité en banque)
     [['Boutique (HT comptabilisé)', pl.bou, RAP.BOUTIQUE], ['Billetterie (HT comptabilisé)', pl.bil, RAP.BILLETTERIE]].forEach(function (x) {
       const mine = x[1].filter(function (l) { return rapDuMatch_(l, inf); });
