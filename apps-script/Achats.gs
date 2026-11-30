@@ -647,7 +647,7 @@ function achatsRapprocher_(refsPL) {
         g.utilise = 1;              // une facture Drive ne couvre qu'une seule ligne Pennylane
         const eco = g.comptes[ACHATS_RAP.ECOCUPS] ? ' dont ' + g.comptes[ACHATS_RAP.ECOCUPS].toFixed(2).replace('.', ',') + ' € d\'écocups (606300000, parc réutilisable)' : '';
         txt = 'doublon — rapproché avec ' + g.nom + ' (' + motif + eco + ') · ' + ACHATS_RAP.MARQUE;
-      } else if (/r[ée]ception/i.test(lib)) {
+      } else if (/reception/i.test(lib.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) {   // nom de fichier Pennylane en NFD (e + accent combinant)
         // Boissons de la réception des partenaires (salon VIP), imputées en 6071 : pas un achat de la
         // buvette (Clément, 30/11/2026, facture Crouzil 00-2026111926 « Réception match pro », 854,39 €).
         txt = 'réception partenaires — pas un achat buvette · ' + ACHATS_RAP.MARQUE;
