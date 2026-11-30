@@ -416,7 +416,12 @@ function pennylaneImporterAchats(silencieux) {
     nbApi += lignes.length;
     lignes.forEach(function (l) {
       const info = plEcritureInfo_(l.ledger_entry && l.ledger_entry.id, memoEcr);
-      if (info) { l.ledger_entry.label = l.ledger_entry.label || info.label; l.ledger_entry.invoice_number = l.ledger_entry.invoice_number || info.facture; }
+      if (info) {
+        // Le nom du fichier joint dit parfois l'usage (« Réception match pro boissons ») : on le garde
+        // dans le libellé, c'est lui qui permet d'écarter une facture qui n'est pas de la buvette.
+        l.ledger_entry.label = (l.ledger_entry.label || info.label) + (info.fichier ? ' · ' + info.fichier : '');
+        l.ledger_entry.invoice_number = l.ledger_entry.invoice_number || info.facture;
+      }
       const id = achatsIdTxt_(l.id), date = String(l.date || (l.ledger_entry && l.ledger_entry.date) || '').slice(0, 10);
       if (!id) return;                               // une écriture sans identifiant n'est pas indexable : ignorée
       const montant = Math.round(((Number(l.debit) || 0) - (Number(l.credit) || 0)) * 100) / 100;
@@ -642,6 +647,10 @@ function achatsRapprocher_(refsPL) {
         g.utilise = 1;              // une facture Drive ne couvre qu'une seule ligne Pennylane
         const eco = g.comptes[ACHATS_RAP.ECOCUPS] ? ' dont ' + g.comptes[ACHATS_RAP.ECOCUPS].toFixed(2).replace('.', ',') + ' € d\'écocups (606300000, parc réutilisable)' : '';
         txt = 'doublon — rapproché avec ' + g.nom + ' (' + motif + eco + ') · ' + ACHATS_RAP.MARQUE;
+      } else if (/r[ée]ception/i.test(lib)) {
+        // Boissons de la réception des partenaires (salon VIP), imputées en 6071 : pas un achat de la
+        // buvette (Clément, 30/11/2026, facture Crouzil 00-2026111926 « Réception match pro », 854,39 €).
+        txt = 'réception partenaires — pas un achat buvette · ' + ACHATS_RAP.MARQUE;
       } else if (/[ée]cocup|gobelet/i.test(lib)) {
         // Écocups imputées par erreur en 607100000 : parc réutilisable, jamais dans le total boissons
         txt = 'écocups — parc réutilisable, hors coût matière · ' + ACHATS_RAP.MARQUE;
