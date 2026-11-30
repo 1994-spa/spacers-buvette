@@ -152,6 +152,42 @@ function plCompteId_(numero) {
   return String(a.id);
 }
 
+// 30/11/2026 — Pennylane porte PLUSIEURS comptes « 6071 ACHATS BOISSON BUVETTE » (trois identifiants
+// au 30/11). plCompteId_ n'en gardait qu'un : la facture Crouzil 00-2026111406 du 19/11 (1 997,40 €),
+// imputée sur un autre, n'est jamais arrivée dans 🛒 ACHATS. On lit maintenant tous les comptes de ce
+// numéro. Liste mémorisée 24 h (un nouveau compte créé par le cabinet est vu le lendemain au plus tard).
+function plComptesIds_(numero) {
+  const p = PropertiesService.getScriptProperties(), k = 'PL_COMPTES_' + numero;
+  try { const m = JSON.parse(p.getProperty(k) || 'null'); if (m && m.ids && m.ids.length && Date.now() - m.t < 86400000) return m.ids; } catch (e) {}
+  const court = String(numero).replace(/0+$/, '');
+  const memeCompte = function (x) { const n = String(x.number || ''); return n === numero || n.replace(/0+$/, '') === court; };
+  const ids = [];
+  let cursor = null, tour = 0;
+  while (tour++ < 60) {
+    const res = plApi_('/ledger_accounts', { limit: 100, cursor: cursor });
+    plItems_(res).filter(memeCompte).forEach(function (a) { if (ids.indexOf(String(a.id)) < 0) ids.push(String(a.id)); });
+    if (!res.has_more || !res.next_cursor) break;
+    cursor = res.next_cursor;
+  }
+  if (!ids.length) { const un = plCompteId_(numero); if (un) ids.push(un); }
+  if (ids.length) p.setProperty(k, JSON.stringify({ t: Date.now(), ids: ids }));
+  return ids;
+}
+
+// Libellé et n° de facture de l'écriture d'une ligne (« Facture CROUZIL FRERES - 00-2026111406 ») :
+// la ligne elle-même arrive avec un libellé vide. Mémorisé par écriture (une écriture ne change pas
+// de facture) pour ne pas rappeler l'API à chaque import.
+function plEcritureInfo_(entryId, memo) {
+  if (!entryId) return null;
+  const k = String(entryId);
+  if (memo[k]) return memo[k];
+  try {
+    const r = plApi_('/ledger_entries/' + k);
+    memo[k] = { label: String(r.label || ''), facture: String(r.invoice_number || ''), fichier: String((r.attachment && r.attachment.filename) || '') };
+  } catch (e) { Logger.log('Écriture Pennylane ' + k + ' : ' + e.message); return null; }
+  return memo[k];
+}
+
 // Toutes les lignes d'un compte depuis une date (pagination par curseur)
 function plLignes_(compteId, depuis) {
   const out = []; let cursor = null, tour = 0, avecDate = true;
@@ -361,16 +397,26 @@ function pennylaneImporterAchats(silencieux) {
   const vus = {}, absents = [], echecs = [];
   const majs = [], ajouts = [];
   let nbApi = 0;
+  const pr = PropertiesService.getScriptProperties();
+  let memoEcr = {};
+  try { memoEcr = JSON.parse(pr.getProperty('PL_ECRITURES') || '{}') || {}; } catch (e) { memoEcr = {}; }
   PENNYLANE.COMPTES.forEach(function (num) {
-    let idCompte = null;
-    try { idCompte = plCompteId_(num); }
+    let idsCompte = [];
+    try { idsCompte = plComptesIds_(num); }
     catch (e) { echecs.push('compte ' + num + ' : ' + e.message); return; }
-    if (!idCompte) { absents.push(num); return; }
-    let lignes = null;
-    try { lignes = plLignes_(idCompte, depuis); }
+    if (!idsCompte.length) { absents.push(num); return; }
+    let lignes = [];
+    try {
+      const vuesL = {};
+      idsCompte.forEach(function (idc) {
+        plLignes_(idc, depuis).forEach(function (l) { if (!vuesL[String(l.id)]) { vuesL[String(l.id)] = 1; lignes.push(l); } });
+      });
+    }
     catch (e) { echecs.push('écritures du compte ' + num + ' : ' + e.message); return; }
     nbApi += lignes.length;
     lignes.forEach(function (l) {
+      const info = plEcritureInfo_(l.ledger_entry && l.ledger_entry.id, memoEcr);
+      if (info) { l.ledger_entry.label = l.ledger_entry.label || info.label; l.ledger_entry.invoice_number = l.ledger_entry.invoice_number || info.facture; }
       const id = achatsIdTxt_(l.id), date = String(l.date || (l.ledger_entry && l.ledger_entry.date) || '').slice(0, 10);
       if (!id) return;                               // une écriture sans identifiant n'est pas indexable : ignorée
       const montant = Math.round(((Number(l.debit) || 0) - (Number(l.credit) || 0)) * 100) / 100;
@@ -397,6 +443,7 @@ function pennylaneImporterAchats(silencieux) {
     });
   });
 
+  try { const js = JSON.stringify(memoEcr); if (js.length < 8500) pr.setProperty('PL_ECRITURES', js); } catch (e) {}
   // 3. l'API a-t-elle VRAIMENT répondu ? « rien renvoyé » n'est pas « plus rien dans Pennylane ».
   const aRepondu = !echecs.length && nbApi > 0;
 
@@ -560,6 +607,16 @@ function achatsRapprocher_(refsPL) {
           if (g || vus[cand.cle] || cand.utilise) return;
           vus[cand.cle] = 1;
           if (Math.abs(cand.total - mt) <= ACHATS_RAP.TOLERANCE) { g = cand; motif = 'pièce et montant'; }
+        });
+      });
+      // 1 bis (30/11/2026). Même n° de facture mais montant différent : c'est la même facture, que le
+      // cabinet a imputée autrement (consignes de fûts ou épicerie du salon comptées en 6071, part
+      // buvette seule saisie côté Drive). La facture Drive fait foi pour le coût matière ; l'écart est
+      // écrit dans CONTRÔLE pour être vu. Les clés de 6 chiffres et plus seulement (n° de facture).
+      if (!g) cles.filter(function (c) { return /\d{8,}/.test(c); }).forEach(function (c) {
+        (parCle[c] || []).forEach(function (cand) {
+          if (g || cand.utilise) return;
+          g = cand; motif = 'même n° de facture, écart de ' + (mt - cand.total).toFixed(2).replace('.', ',') + ' € (consignes, épicerie ou autre part non buvette côté Pennylane)';
         });
       });
       // 2. pièce non rapprochable (Pennylane ne renvoie que le libellé) : montant HT identique
