@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.05-nice-b</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.05-nice-c</p>
     </div>
   </div>
 </div>
@@ -1241,10 +1241,13 @@ function ajouter(ref) {
     if (!confirm(msg + `\n\nS'il en reste vraiment, touche OK pour le vendre quand même.`)) return;
     state.forcer = state.forcer || {}; state.forcer[ref] = true; save();
   }
+  const premier = !billet && !Object.values(panier.lignes).some(q => q > 0);
   panier.lignes[ref] = (panier.lignes[ref] || 0) + 1;
   vibre();
   renderTiles(); renderPanier(); renderAlerts();
   const q = document.getElementById('q-' + ref); if (q) q.classList.add('pop');
+  // 04/12/2026 (Clément) : dès le 1er produit d'une commande, rappel « Vous avez votre billet ? »
+  if (premier && !panier.questionPosee) questionDebut();
 }
 function retirer(ref) {
   const q = panier.lignes[ref] || 0;
@@ -1472,13 +1475,22 @@ function viderPanier() { panier = nouveauPanier(); billet = null; renderAll(); }
 // la tablette pose la question « Vous avez votre billet ? » (une touche « Non » pour passer).
 let paiementEnAttente = null;   // 'CB' | 'ESP' pendant la question / le scan
 function questionBillet(mode) {
-  if (billet || !Object.values(panier.lignes).some(q => q > 0) || totalPanier() <= 0) return false;
+  if (billet || panier.questionPosee || !Object.values(panier.lignes).some(q => q > 0) || totalPanier() <= 0) return false;
   paiementEnAttente = mode;
   const hh = happyHourCourant();
   document.getElementById('qb-txt').textContent = hh ? `🎉 Happy hour jusqu'à ${hh.fin} : −${Math.round(hh.taux * 100)} % sur ${hh.max} boissons avec le billet` : 'Demande-le avant d\'encaisser · Abonné −10 % · billet −5 %';
   document.getElementById('qb-non').innerHTML = `Non, pas de billet<small>${mode === 'CB' ? '💳 CB' : '💶 Espèces'} · ${fmt(totalPanier())}</small>`;
   ouvrir('m-question');
   return true;
+}
+// Rappel au 1er produit : même fenêtre, sans paiement en attente. « Non » ferme et laisse continuer la commande.
+function questionDebut() {
+  panier.questionPosee = true;
+  paiementEnAttente = null;
+  const hh = happyHourCourant();
+  document.getElementById('qb-txt').textContent = hh ? `🎉 Happy hour jusqu'à ${hh.fin} : −${Math.round(hh.taux * 100)} % sur ${hh.max} boissons avec le billet` : 'Scanne-le maintenant · Abonné −10 % · billet −5 %';
+  document.getElementById('qb-non').innerHTML = 'Non, pas de billet<small>la commande continue</small>';
+  ouvrir('m-question');
 }
 function questionOui() { fermer('m-question'); ouvrirScanner(); }
 function questionNon() { fermer('m-question'); reprendrePaiement(); }
