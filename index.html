@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.11.21-caisse</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.05-sans-sirop</p>
     </div>
   </div>
 </div>
@@ -639,13 +639,17 @@ const CATALOGUE = [
   { ref:'P02_ICET', nom:'Ice Tea',           pv:2.00, seuil:5,  color:'#8a5a12', icon:'🍑' },
   { ref:'P02_SCHW', nom:'Schweppes Agrumes', pv:2.00, seuil:5,  color:'#c9a000', icon:'🍋' },
   // Option à prix fixe (décision du 20/11/2026) : ajoutée à une boisson, jamais remisée, ni offerte, ni happy hour
-  { ref:'P05_PECHE', nom:'Sirop de pêche',   pv:0.50, color:'#e2725b', icon:'🍑', big:'+ SIROP', libre:true, option:true },
+  // 04/12/2026 : plus de sirop de pêche en stock → retiré des tablettes (retire:true). La ligne reste pour lire
+  // les ventes des matchs passés ; enlever « retire:true » le jour où le sirop revient.
+  { ref:'P05_PECHE', nom:'Sirop de pêche',   pv:0.50, color:'#e2725b', icon:'🍑', big:'+ SIROP', libre:true, option:true, retire:true },
 ];
+// Produits proposés au comptoir : tout le catalogue sauf les produits retirés
+const enVente = () => CATALOGUE.filter(p => !p.retire);
 const prod = ref => CATALOGUE.find(p => p.ref === ref) || {};
 // libre : produit vendu sans suivi de stock sur la tablette (pas de préparation, pas d'inventaire, jamais « épuisé »)
 // option : supplément à prix fixe (hors remise billet / abonné, hors boisson offerte, hors happy hour)
 const estLibre = ref => !!prod(ref).libre, estOption = ref => !!prod(ref).option;
-const suivis = () => CATALOGUE.filter(p => !p.libre);
+const suivis = () => CATALOGUE.filter(p => !p.libre && !p.retire);
 
 // Visuel de marque : déposer produits/<REF>.png (ou .svg / .jpg / .webp) — ex. produits/P02_COCA.png.
 // Si le fichier existe, il remplace l'emoji sur la tuile ; sinon l'emoji reste.
@@ -948,9 +952,9 @@ function ouvrirDansChrome() {
 let voirTout = false;
 function renderTiles() {
   const absentIci = p => stockSuivi() && !aStock(p.ref) && !(panier.lignes[p.ref] || 0) && !(state.forcer || {})[p.ref];
-  const caches = voirTout ? [] : CATALOGUE.filter(absentIci);
-  const liste = CATALOGUE.filter(p => !caches.includes(p));
-  const n = liste.length + (caches.length || voirTout && CATALOGUE.some(absentIci) ? 1 : 0);
+  const caches = voirTout ? [] : enVente().filter(absentIci);
+  const liste = enVente().filter(p => !caches.includes(p));
+  const n = liste.length + (caches.length || voirTout && enVente().some(absentIci) ? 1 : 0);
   const cols = n <= 3 ? Math.max(n, 1) : n <= 4 ? 2 : n <= 6 ? 3 : n <= 8 ? 4 : n <= 10 ? 5 : 6;
   const t = document.getElementById('tiles');
   t.style.gridTemplateColumns = `repeat(${cols},minmax(0,1fr))`;
@@ -967,7 +971,7 @@ function renderTiles() {
     </button>`;
   }).join('')
     + (caches.length ? `<button class="tile autres" onclick="voirTout=true;renderTiles()"><big>＋</big>Autres boissons<small>${caches.length} pas prévue${caches.length > 1 ? 's' : ''} ici</small></button>`
-      : voirTout && CATALOGUE.some(absentIci) ? `<button class="tile autres" onclick="voirTout=false;renderTiles()"><big>−</big>Masquer les boissons pas prévues ici</button>` : '');
+      : voirTout && enVente().some(absentIci) ? `<button class="tile autres" onclick="voirTout=false;renderTiles()"><big>−</big>Masquer les boissons pas prévues ici</button>` : '');
 }
 
 // Remise billet sur les boissons/food (pas sur la consigne) dès qu'un billet est scanné :
@@ -1188,6 +1192,7 @@ function renderNet() {
 // ═══════════════════════════════════════════════════════════════════
 function ajouter(ref) {
   const p = prod(ref);
+  if (p.retire) return;   // produit retiré de la vente (ex. sirop de pêche depuis le 04/12/2026)
   if (!peutAjouter(ref)) {
     vibre(60);
     // Le stock de la tablette est théorique (verres par bouteille, fût apporté en cours de match…) : le bénévole peut passer outre
