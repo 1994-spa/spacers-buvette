@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.05-sans-sirop</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.05-nice</p>
     </div>
   </div>
 </div>
@@ -634,7 +634,7 @@ const CATALOGUE = [
   { ref:'P03',      nom:'Eau plate 50cl',    pv:1.00, seuil:5,  color:'#1f7fd1', icon:'💧', big:'PLATE' },
   { ref:'P04',      nom:'Eau gazeuse 50cl',  pv:1.00, seuil:5,  color:'#0f8fa0', icon:'🫧', big:'GAZEUSE' },
   { ref:'P02_COCA', nom:'Coca-Cola',         pv:2.00, seuil:5,  color:'#d7141f', icon:'🥤' },
-  { ref:'P02_COCZ', nom:'Coca Zéro',         pv:2.00, color:'#22262e', icon:'🥤', big:'ZÉRO', libre:true, verre:true },   // 20/11/2026 : stock pas suivi par la tablette
+  { ref:'P02_COCZ', nom:'Coca Zéro',         pv:2.00, seuil:5,  color:'#22262e', icon:'🥤', big:'ZÉRO' },   // 04/12/2026 : suivi en stock (préparation, alerte, inventaire de fin), bouteille de 1,25 L
   { ref:'P02_ORAN', nom:'Orangina',          pv:2.00, seuil:5,  color:'#ef7d00', icon:'🍊' },
   { ref:'P02_ICET', nom:'Ice Tea',           pv:2.00, seuil:5,  color:'#8a5a12', icon:'🍑' },
   { ref:'P02_SCHW', nom:'Schweppes Agrumes', pv:2.00, seuil:5,  color:'#c9a000', icon:'🍋' },
@@ -789,7 +789,7 @@ function toggleTheme() { theme = theme === 'dark' ? 'light' : 'dark'; try { loca
 const LITRES = { P01_25:0.3, P01_50:0.5 };
 // Softs servis au verre de 30 cl, tirés de grandes bouteilles : le stock (préparation, inventaire) reste en bouteilles
 const VERRE_SOFT = 0.3;
-const BOUTEILLE_L = { P02_COCA:1.25, P02_ICET:1.25, P02_ORAN:1.5, P02_SCHW:1.5 };
+const BOUTEILLE_L = { P02_COCA:1.25, P02_COCZ:1.25, P02_ICET:1.25, P02_ORAN:1.5, P02_SCHW:1.5 };
 // Formules : 2 verres de 30 cl = 7 €, 2 verres de 50 cl = 10 € (appliquées toutes seules par paire)
 const FORMULES = { P01_25: { n:2, prix:7, nom:'2 bières 30cl' }, P01_50: { n:2, prix:10, nom:'2 bières 50cl' } };
 function stockInit(ref) { return Number((state.stocks[state.tab] || {})[ref]) || 0; }
