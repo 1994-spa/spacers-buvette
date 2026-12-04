@@ -595,13 +595,54 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.05-nice</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.05-nice-c</p>
     </div>
   </div>
 </div>
 
 <div class="snack" id="snack" role="status" aria-live="polite"><span id="snack-txt"></span><button id="snack-btn" onclick="annulerDerniere()">↶ Annuler</button></div>
 
+<script>
+// ═══════════════════════════════════════════════════════════════════
+// SECOURS ÉCRAN BLANC (04/12/2026) : si l'appli plante au démarrage (souvent une sauvegarde
+// abîmée dans la tablette), on affiche l'erreur et deux boutons au lieu d'une page blanche.
+// Rien n'est jamais effacé : la sauvegarde complète est d'abord copiée sous une autre clé.
+// ═══════════════════════════════════════════════════════════════════
+window.__buvetteDemarree = false;
+function ecranSecours(err) {
+  if (window.__buvetteDemarree || document.getElementById('secours')) return;
+  const msg = String((err && (err.stack || err.message)) || err || 'erreur inconnue').slice(0, 600);
+  const d = document.createElement('div'); d.id = 'secours';
+  d.style.cssText = 'position:fixed;inset:0;z-index:99999;background:#001E2D;color:#fff;font:18px/1.4 sans-serif;padding:24px;overflow:auto';
+  d.innerHTML = '<h2 style="margin:0 0 12px">⚠️ L\'appli n\'a pas pu démarrer</h2>'
+    + '<p>Les ventes déjà faites sont gardées dans la tablette. Envoie une photo de cet écran au responsable.</p>'
+    + '<pre style="white-space:pre-wrap;background:#0b3550;padding:10px;font-size:13px;border-radius:8px">' + msg.replace(/[<&]/g, c => c === '<' ? '&lt;' : '&amp;') + '</pre>'
+    + '<button id="sec-reparer" style="display:block;width:100%;min-height:64px;margin:12px 0;font-size:20px;font-weight:700;border:0;border-radius:12px;background:#91BEE6;color:#001E2D">🔧 Réparer (garde les ventes pas encore envoyées)</button>'
+    + '<button id="sec-copier" style="display:block;width:100%;min-height:56px;font-size:18px;border:0;border-radius:12px;background:#ffffff22;color:#fff">📋 Copier la sauvegarde complète</button>';
+  (document.body || document.documentElement).appendChild(d);
+  document.getElementById('sec-copier').onclick = () => {
+    let t = ''; try { t = localStorage.getItem('buvette_etat_v2') || ''; } catch (e) {}
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => alert('Sauvegarde copiée : colle-la dans un message au responsable.'), () => prompt('Copie ce texte :', t));
+  };
+  document.getElementById('sec-reparer').onclick = () => {
+    try {
+      const brut = localStorage.getItem('buvette_etat_v2');
+      if (brut) localStorage.setItem('buvette_secours_' + new Date().toISOString().replace(/[:.]/g, '-'), brut);
+      let s = {}; try { s = JSON.parse(brut || '{}') || {}; } catch (e) { s = {}; }
+      // On garde la configuration et tout ce qui n'est pas encore arrivé au Sheet ; le match se recharge tout seul
+      const garde = {};
+      ['tab', 'url', 'token', 'pin', 'fond', 'envoyees'].forEach(k => { if (s[k] !== undefined) garde[k] = s[k]; });
+      if (Array.isArray(s.outbox)) garde.outbox = s.outbox;
+      if (Array.isArray(s.reassorts)) garde.reassorts = s.reassorts.filter(r => r && !r.envoye);
+      if (s.clotures && typeof s.clotures === 'object') { const c = {}; Object.keys(s.clotures).forEach(b => { if (s.clotures[b] && !s.clotures[b].envoyee) c[b] = s.clotures[b]; }); if (Object.keys(c).length) garde.archives = { 'secours': { clotures: c, archiveLe: new Date().toISOString() } }; }
+      localStorage.setItem('buvette_etat_v2', JSON.stringify(garde));
+    } catch (e) { alert('Réparation impossible : ' + e.message); return; }
+    location.reload();
+  };
+}
+window.addEventListener('error', e => ecranSecours(e.error || e.message));
+window.addEventListener('unhandledrejection', e => { if (!window.__buvetteDemarree) ecranSecours(e.reason); });
+</script>
 <script>
 // ═══════════════════════════════════════════════════════════════════
 // CONSTANTES
@@ -1200,10 +1241,13 @@ function ajouter(ref) {
     if (!confirm(msg + `\n\nS'il en reste vraiment, touche OK pour le vendre quand même.`)) return;
     state.forcer = state.forcer || {}; state.forcer[ref] = true; save();
   }
+  const premier = !billet && !Object.values(panier.lignes).some(q => q > 0);
   panier.lignes[ref] = (panier.lignes[ref] || 0) + 1;
   vibre();
   renderTiles(); renderPanier(); renderAlerts();
   const q = document.getElementById('q-' + ref); if (q) q.classList.add('pop');
+  // 04/12/2026 (Clément) : dès le 1er produit d'une commande, rappel « Vous avez votre billet ? »
+  if (premier && !panier.questionPosee) questionDebut();
 }
 function retirer(ref) {
   const q = panier.lignes[ref] || 0;
@@ -1431,13 +1475,22 @@ function viderPanier() { panier = nouveauPanier(); billet = null; renderAll(); }
 // la tablette pose la question « Vous avez votre billet ? » (une touche « Non » pour passer).
 let paiementEnAttente = null;   // 'CB' | 'ESP' pendant la question / le scan
 function questionBillet(mode) {
-  if (billet || !Object.values(panier.lignes).some(q => q > 0) || totalPanier() <= 0) return false;
+  if (billet || panier.questionPosee || !Object.values(panier.lignes).some(q => q > 0) || totalPanier() <= 0) return false;
   paiementEnAttente = mode;
   const hh = happyHourCourant();
   document.getElementById('qb-txt').textContent = hh ? `🎉 Happy hour jusqu'à ${hh.fin} : −${Math.round(hh.taux * 100)} % sur ${hh.max} boissons avec le billet` : 'Demande-le avant d\'encaisser · Abonné −10 % · billet −5 %';
   document.getElementById('qb-non').innerHTML = `Non, pas de billet<small>${mode === 'CB' ? '💳 CB' : '💶 Espèces'} · ${fmt(totalPanier())}</small>`;
   ouvrir('m-question');
   return true;
+}
+// Rappel au 1er produit : même fenêtre, sans paiement en attente. « Non » ferme et laisse continuer la commande.
+function questionDebut() {
+  panier.questionPosee = true;
+  paiementEnAttente = null;
+  const hh = happyHourCourant();
+  document.getElementById('qb-txt').textContent = hh ? `🎉 Happy hour jusqu'à ${hh.fin} : −${Math.round(hh.taux * 100)} % sur ${hh.max} boissons avec le billet` : 'Scanne-le maintenant · Abonné −10 % · billet −5 %';
+  document.getElementById('qb-non').innerHTML = 'Non, pas de billet<small>la commande continue</small>';
+  ouvrir('m-question');
 }
 function questionOui() { fermer('m-question'); ouvrirScanner(); }
 function questionNon() { fermer('m-question'); reprendrePaiement(); }
@@ -2370,13 +2423,16 @@ document.querySelectorAll('.overlay').forEach(o => o.addEventListener('click', e
 try { if (screen.orientation && screen.orientation.lock) screen.orientation.lock('landscape').catch(() => {}); } catch(e) {}
 
 // ── Démarrage ───────────────────────────────────────────────────────
-load();
-appliquerPrix();
-lireLienConfig();
-initDefaultStocks();
-save();
-appliquerFondsMatch();
-renderAll();
+try {
+  load();
+  appliquerPrix();
+  lireLienConfig();
+  initDefaultStocks();
+  save();
+  appliquerFondsMatch();
+  renderAll();
+  window.__buvetteDemarree = true;
+} catch (e) { ecranSecours(e); throw e; }
 chargerVisuels();
 envoyerVentes();
 envoyerReassorts();          // un réassort resté en attente d'un match précédent repart au démarrage
