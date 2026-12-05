@@ -1169,7 +1169,7 @@ function renderPanier() {
   Object.entries(lignesRemisables(panier.lignes)).forEach(([r, q]) => { if (!(q > 0)) return; const f = remiseLigne(r, q).type === 'formule' ? remiseLigne(r, q).m : 0; if (f) { const n = Math.floor(q / FORMULES[r].n);
     rows.push(`<div class="line neg remise"><span class="n">🍻 Formule ${FORMULES[r].nom} = ${fmt(FORMULES[r].prix)}<small>× ${n} appliquée${n > 1 ? 's' : ''} automatiquement</small></span><span class="step"></span><span class="m">−${fmt(f)}</span></div>`); } });
   const rem = remisePanier();
-  if (rem) rows.push(`<div class="line neg remise"><span class="n">🎫 ${libelleRemise()}<small>${esc(billet.nom || 'billet scanné')}${remiseFormules() ? (tauxRemise() === REMISE_ABONNE ? ' · formules comprises' : ' · hors formules') : ''}${hhN ? ' · hors happy hour' : ''}</small></span><span class="step"></span><span class="m">−${fmt(rem)}</span></div>`);
+  if (rem) rows.push(`<div class="line neg remise"><span class="n">🎫 ${libelleRemise()}<small>${esc(billet.nom || 'billet scanné')}${remiseFormules() ? (tauxRemise() === REMISE_ABONNE ? ' · sur prix formule' : ' · hors formules') : ''}${hhN ? ' · hors happy hour' : ''}</small></span><span class="step"></span><span class="m">−${fmt(rem)}</span></div>`);
   const dc = derniereCmd && derniereCmd.tab === state.tab ? derniereCmd : null;
   document.getElementById('lines').innerHTML = rows.length ? rows.join('')
     : dc ? `<div class="refaire"><span><big>👈</big>Touche les boissons demandées</span><button onclick="refaireCommande()">↻ Même commande que la précédente<small>${esc(resumeCmd(dc))}</small></button></div>`
