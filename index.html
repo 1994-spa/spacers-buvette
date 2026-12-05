@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.05-nice-d</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.06-cumul</p>
     </div>
   </div>
 </div>
@@ -1096,17 +1096,23 @@ function remiseFormule(ref, q) {   // € retirés par les formules « 2 verres 
   const f = FORMULES[ref]; if (!f || q < f.n) return 0;
   return Math.max(0, Math.floor(q / f.n) * (f.n * priceOf(prod(ref)) - f.prix));
 }
-// Pas de cumul formule + remise billet : sur chaque ligne, le client a l'avantage le plus intéressant des deux
+// Formule + remise billet, par ligne (f = € retirés par la formule, b = € de remise billet) :
+// - abonné / partenaire (−10 %) : CUMUL depuis le 05/12/2026 (décision de Clément) — la remise s'applique au prix formule ;
+// - autre billet (−5 %) : pas de cumul, le client a l'avantage le plus intéressant des deux.
 function remiseLigne(ref, q) {
-  const f = remiseFormule(ref, q), b = billet && !estOption(ref) ? q * priceOf(prod(ref)) * tauxRemise() : 0;
-  return f > 0 && f >= b ? { type:'formule', m:f } : { type:'billet', m:b };
+  const pu = priceOf(prod(ref)), f = remiseFormule(ref, q), taux = billet && !estOption(ref) ? tauxRemise() : 0;
+  let lf = f, lb = q * pu * taux;
+  if (f > 0 && taux === REMISE_ABONNE) lb = (q * pu - f) * taux;
+  else if (f > 0 && f >= lb) lb = 0;
+  else lf = 0;
+  return { type: lf > 0 ? 'formule' : 'billet', m: lf > 0 ? lf : lb, f: lf, b: lb };
 }
-function remiseFormules() { let t = 0; Object.entries(lignesRemisables(panier.lignes)).forEach(([r, q]) => { if (q > 0) { const l = remiseLigne(r, q); if (l.type === 'formule') t += l.m; } }); return Math.round(t * 100) / 100; }
+function remiseFormules() { let t = 0; Object.entries(lignesRemisables(panier.lignes)).forEach(([r, q]) => { if (q > 0) t += remiseLigne(r, q).f; }); return Math.round(t * 100) / 100; }
 function sousTotalProduits() { let t = 0; Object.entries(panier.lignes).forEach(([r, q]) => { t += q * priceOf(prod(r)); }); const o = boissonOfferte(panier.lignes); return t - remiseFormules() - (o ? o.m : 0) - hhMontant(panier.lignes); }
 // Remise billet brute (au centime près), avant arrondi
 function remiseBilletBrute(lignes) {
   if (!billet) return 0;
-  let t = 0; Object.entries(lignesRemisables(lignes)).forEach(([r, q]) => { if (q > 0) { const l = remiseLigne(r, q); if (l.type === 'billet') t += l.m; } });
+  let t = 0; Object.entries(lignesRemisables(lignes)).forEach(([r, q]) => { if (q > 0) t += remiseLigne(r, q).b; });
   return Math.round(t * 100) / 100;
 }
 // Arrondie aux 10 centimes supérieurs, en faveur du client : pas de pièces de 5 centimes à rendre
@@ -1124,8 +1130,8 @@ function prixEncaisses(lignes) {
   const o = boissonOfferte(lignes), lp = lignesRemisables(lignes);   // boisson offerte : son prix est retiré de sa ligne
   const hs = hhSelection(lignes), ht = billet && billet.hh ? billet.hh.taux : 0;   // happy hour : −50 % sur ces verres
   return Object.fromEntries(Object.keys(lignes).map(r => { const q = lignes[r], pu = priceOf(prod(r)), qp = lp[r];
-    const l = qp > 0 ? remiseLigne(r, qp) : { type: 'billet', m: 0 };
-    const red = (l.type === 'billet' ? l.m * k : l.m) + (o && o.ref === r ? o.m : 0) + (hs[r] || 0) * pu * ht;
+    const l = qp > 0 ? remiseLigne(r, qp) : { f: 0, b: 0 };
+    const red = l.f + l.b * k + (o && o.ref === r ? o.m : 0) + (hs[r] || 0) * pu * ht;
     return [r, Math.round((pu - red / q) * 1000) / 1000]; }));
 }
 // Conso bénévole : seulement des boissons (pas d'écocup ni de billet), jamais un remboursement
@@ -1163,7 +1169,7 @@ function renderPanier() {
   Object.entries(lignesRemisables(panier.lignes)).forEach(([r, q]) => { if (!(q > 0)) return; const f = remiseLigne(r, q).type === 'formule' ? remiseLigne(r, q).m : 0; if (f) { const n = Math.floor(q / FORMULES[r].n);
     rows.push(`<div class="line neg remise"><span class="n">🍻 Formule ${FORMULES[r].nom} = ${fmt(FORMULES[r].prix)}<small>× ${n} appliquée${n > 1 ? 's' : ''} automatiquement</small></span><span class="step"></span><span class="m">−${fmt(f)}</span></div>`); } });
   const rem = remisePanier();
-  if (rem) rows.push(`<div class="line neg remise"><span class="n">🎫 ${libelleRemise()}<small>${esc(billet.nom || 'billet scanné')}${remiseFormules() ? ' · hors formules' : ''}${hhN ? ' · hors happy hour' : ''}</small></span><span class="step"></span><span class="m">−${fmt(rem)}</span></div>`);
+  if (rem) rows.push(`<div class="line neg remise"><span class="n">🎫 ${libelleRemise()}<small>${esc(billet.nom || 'billet scanné')}${remiseFormules() ? (tauxRemise() === REMISE_ABONNE ? ' · sur prix formule' : ' · hors formules') : ''}${hhN ? ' · hors happy hour' : ''}</small></span><span class="step"></span><span class="m">−${fmt(rem)}</span></div>`);
   const dc = derniereCmd && derniereCmd.tab === state.tab ? derniereCmd : null;
   document.getElementById('lines').innerHTML = rows.length ? rows.join('')
     : dc ? `<div class="refaire"><span><big>👈</big>Touche les boissons demandées</span><button onclick="refaireCommande()">↻ Même commande que la précédente<small>${esc(resumeCmd(dc))}</small></button></div>`
