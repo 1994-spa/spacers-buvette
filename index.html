@@ -933,7 +933,7 @@ function renderHeader() {
 function renderHappyHour() {
   const el = document.getElementById('h-hh'), h = happyHourDuMatch(), now = new Date();
   if (!el) return;
-  if (!h || hhm(now) >= h.fin) { el.hidden = true; return; }
+  if (!h || (h.date && hhj(now) !== h.date) || hhm(now) >= h.fin) { el.hidden = true; return; }
   const on = !!happyHourCourant(now);
   el.hidden = false; el.classList.toggle('on', on);
   el.textContent = on ? `🎉 HAPPY HOUR −${Math.round(h.taux * 100)} % jusqu'à ${h.fin} · scanne le billet` : `🎉 Happy hour ${h.debut}–${h.fin} · heure tablette ${hhm(now)}`;
@@ -1043,15 +1043,16 @@ function profilBillet(t, tarif) {   // réponse du proxy Tickie (billet absent d
 }
 // Happy hour (registre transverse du 18/11) : pendant le créneau, sur scan du billet, −50 % sur 2 boissons au plus par
 // billet (les plus chères), toutes buvettes confondues. Pas de cumul avec les formules ni avec la remise billet/abonné
-// sur ces boissons ; la boisson offerte d'un billet « place + boisson » reste valable en plus. Heure de la tablette.
-// Happy hour (décisions de Clément) : −50 % sur scan du billet, 2 boissons max par billet, sans cumul remise / formule
+// sur ces boissons ; la boisson offerte d'un billet « place + boisson » reste valable en plus. Heure et date de la tablette :
+// l'offre ne s'applique que le jour du match (une tablette restée sur ce match un autre jour ne la déclenche pas).
 const HAPPY_HOURS = [
-  { match: 'TOU-21-11', debut: '16:30', fin: '17:00', taux: 0.5, max: 2 },
-  { match: 'TOU-15-12', debut: '18:00', fin: '19:00', taux: 0.5, max: 2 },   // quart de Coupe de France vs Tourcoing (portes 18h, match 19h30) — Clément, 08/12/2026
+  { match: 'TOU-21-11', date: '2026-11-21', debut: '16:30', fin: '17:00', taux: 0.5, max: 2 },
+  { match: 'TOU-15-12', date: '2026-12-15', debut: '18:00', fin: '19:00', taux: 0.5, max: 2 },   // quart de Coupe de France vs Tourcoing (portes 18h, match 19h30) — Clément, 08/12/2026
 ];
 const hhm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 function happyHourDuMatch() { const id = state.match ? state.match.idMatch : ''; return HAPPY_HOURS.find(h => h.match === id) || null; }
-function happyHourCourant(d) { const h = happyHourDuMatch(), t = hhm(d || new Date()); return h && t >= h.debut && t < h.fin ? h : null; }
+const hhj = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function happyHourCourant(d) { d = d || new Date(); const h = happyHourDuMatch(), t = hhm(d); return h && (!h.date || hhj(d) === h.date) && t >= h.debut && t < h.fin ? h : null; }
 function hhServies(code) { let n = 0; Object.values(state.hh || {}).forEach(v => { if (v && v.c === code) n += Number(v.n) || 0; }); return n; }
 function hhReste() { return billet && billet.hh ? Math.max(0, billet.hh.max - hhServies(billet.barcode)) : 0; }
 // Boissons du panier au tarif happy hour : les plus chères d'abord, après la boisson offerte, dans la limite du billet
