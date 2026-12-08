@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.06-cumul</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.15-happyhour</p>
     </div>
   </div>
 </div>
@@ -1044,7 +1044,11 @@ function profilBillet(t, tarif) {   // réponse du proxy Tickie (billet absent d
 // Happy hour (registre transverse du 18/11) : pendant le créneau, sur scan du billet, −50 % sur 2 boissons au plus par
 // billet (les plus chères), toutes buvettes confondues. Pas de cumul avec les formules ni avec la remise billet/abonné
 // sur ces boissons ; la boisson offerte d'un billet « place + boisson » reste valable en plus. Heure de la tablette.
-const HAPPY_HOURS = [ { match: 'TOU-21-11', debut: '16:30', fin: '17:00', taux: 0.5, max: 2 } ];
+// Happy hour (décisions de Clément) : −50 % sur scan du billet, 2 boissons max par billet, sans cumul remise / formule
+const HAPPY_HOURS = [
+  { match: 'TOU-21-11', debut: '16:30', fin: '17:00', taux: 0.5, max: 2 },
+  { match: 'TOU-15-12', debut: '18:00', fin: '19:00', taux: 0.5, max: 2 },   // quart de Coupe de France vs Tourcoing (portes 18h, match 19h30) — Clément, 08/12/2026
+];
 const hhm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 function happyHourDuMatch() { const id = state.match ? state.match.idMatch : ''; return HAPPY_HOURS.find(h => h.match === id) || null; }
 function happyHourCourant(d) { const h = happyHourDuMatch(), t = hhm(d || new Date()); return h && t >= h.debut && t < h.fin ? h : null; }
