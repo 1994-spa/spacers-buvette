@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.15-happyhour</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.15-commande</p>
     </div>
   </div>
 </div>
@@ -1041,20 +1041,22 @@ function profilBillet(t, tarif) {   // réponse du proxy Tickie (billet absent d
   if (CLIENTS_REMISE[t.customerId]) return CLIENTS_REMISE[t.customerId];
   return /abonn|commandant|pilote|spationaute/i.test(tarif || '') ? 'ABO' : '';
 }
-// Happy hour (registre transverse du 18/11) : pendant le créneau, sur scan du billet, −50 % sur 2 boissons au plus par
-// billet (les plus chères), toutes buvettes confondues. Pas de cumul avec les formules ni avec la remise billet/abonné
+// Happy hour (registre transverse du 18/11) : pendant le créneau, sur scan du billet, −50 % sur `max` boissons au plus par
+// billet (max: 0 = sans plafond : toutes les boissons de la commande, la consigne restant payée — Tourcoing 15/12),
+// sinon les plus chères d'abord, toutes buvettes confondues. Pas de cumul avec les formules ni avec la remise billet/abonné
 // sur ces boissons ; la boisson offerte d'un billet « place + boisson » reste valable en plus. Heure et date de la tablette :
 // l'offre ne s'applique que le jour du match (une tablette restée sur ce match un autre jour ne la déclenche pas).
 const HAPPY_HOURS = [
   { match: 'TOU-21-11', date: '2026-11-21', debut: '16:30', fin: '17:00', taux: 0.5, max: 2 },
-  { match: 'TOU-15-12', date: '2026-12-15', debut: '18:00', fin: '19:00', taux: 0.5, max: 2 },   // quart de Coupe de France vs Tourcoing (portes 18h, match 19h30) — Clément, 08/12/2026
+  { match: 'TOU-15-12', date: '2026-12-15', debut: '18:00', fin: '19:00', taux: 0.5, max: 0 },   // quart de Coupe de France vs Tourcoing (portes 18h, match 19h30) — Clément 08/12 ; −50 % sur TOUTE la commande (sans plafond), consigne payée — Clément, 10/12/2026
 ];
 const hhm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
 function happyHourDuMatch() { const id = state.match ? state.match.idMatch : ''; return HAPPY_HOURS.find(h => h.match === id) || null; }
 const hhj = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 function happyHourCourant(d) { d = d || new Date(); const h = happyHourDuMatch(), t = hhm(d); return h && (!h.date || hhj(d) === h.date) && t >= h.debut && t < h.fin ? h : null; }
 function hhServies(code) { let n = 0; Object.values(state.hh || {}).forEach(v => { if (v && v.c === code) n += Number(v.n) || 0; }); return n; }
-function hhReste() { return billet && billet.hh ? Math.max(0, billet.hh.max - hhServies(billet.barcode)) : 0; }
+function hhReste() { if (!billet || !billet.hh) return 0; if (!billet.hh.max) return 9999; return Math.max(0, billet.hh.max - hhServies(billet.barcode)); }   // max 0 = toute la commande
+const hhPortee = h => h.max ? h.max + ' boisson' + (h.max > 1 ? 's' : '') : 'toute la commande';
 // Boissons du panier au tarif happy hour : les plus chères d'abord, après la boisson offerte, dans la limite du billet
 function hhSelection(lignes) {
   let reste = hhReste(); const sel = {};
@@ -1170,7 +1172,7 @@ function renderPanier() {
   const off = boissonOfferte(panier.lignes);
   if (off) rows.push(`<div class="line neg remise"><span class="n">🎁 ${esc(prod(off.ref).nom)} offert(e)<small>billet ${esc(billet.profil)} · 1 boisson par billet · consigne payée</small></span><span class="step"></span><span class="m">−${fmt(off.m)}</span></div>`);
   const hhN = hhNb(panier.lignes);
-  if (hhN) rows.push(`<div class="line neg remise hh"><span class="n">🎉 Happy hour −${Math.round(billet.hh.taux * 100)} %<small>${hhN} boisson${hhN > 1 ? 's' : ''} · ${billet.hh.max} max par billet · consigne payée</small></span><span class="step"></span><span class="m">−${fmt(hhMontant(panier.lignes))}</span></div>`);
+  if (hhN) rows.push(`<div class="line neg remise hh"><span class="n">🎉 Happy hour −${Math.round(billet.hh.taux * 100)} %<small>${hhN} boisson${hhN > 1 ? 's' : ''} · ${billet.hh.max ? billet.hh.max + ' max par billet' : 'toute la commande'} · consigne payée</small></span><span class="step"></span><span class="m">−${fmt(hhMontant(panier.lignes))}</span></div>`);
   Object.entries(lignesRemisables(panier.lignes)).forEach(([r, q]) => { if (!(q > 0)) return; const f = remiseLigne(r, q).type === 'formule' ? remiseLigne(r, q).m : 0; if (f) { const n = Math.floor(q / FORMULES[r].n);
     rows.push(`<div class="line neg remise"><span class="n">🍻 Formule ${FORMULES[r].nom} = ${fmt(FORMULES[r].prix)}<small>× ${n} appliquée${n > 1 ? 's' : ''} automatiquement</small></span><span class="step"></span><span class="m">−${fmt(f)}</span></div>`); } });
   const rem = remisePanier();
@@ -1209,7 +1211,7 @@ function renderPanier() {
     bs.classList.remove('lie');
     bs.classList.toggle('attente', !panierVide());   // rappel doux : demander le billet tant que la commande est en cours
     const hhc = happyHourCourant();   // le scan donne d'abord une remise ; les points fidélité viennent en plus
-    bs.innerHTML = `<span class="ico">🎫</span><span>Scanner le billet<small style="font-weight:800;white-space:nowrap">${hhc ? `🎉 Happy hour<br>−${Math.round(hhc.taux * 100)} % sur ${hhc.max} boissons` : 'Remise −5 %<br>Abonné −10 %'}</small></span>`;
+    bs.innerHTML = `<span class="ico">🎫</span><span>Scanner le billet<small style="font-weight:800;white-space:nowrap">${hhc ? `🎉 Happy hour<br>−${Math.round(hhc.taux * 100)} % sur ${hhPortee(hhc)}` : 'Remise −5 %<br>Abonné −10 %'}</small></span>`;
   }
 }
 
@@ -1495,7 +1497,7 @@ function questionBillet(mode) {
   if (billet || panier.questionPosee || !Object.values(panier.lignes).some(q => q > 0) || totalPanier() <= 0) return false;
   paiementEnAttente = mode;
   const hh = happyHourCourant();
-  document.getElementById('qb-txt').textContent = hh ? `🎉 Happy hour jusqu'à ${hh.fin} : −${Math.round(hh.taux * 100)} % sur ${hh.max} boissons avec le billet` : 'Demande-le avant d\'encaisser · Abonné −10 % · billet −5 %';
+  document.getElementById('qb-txt').textContent = hh ? `🎉 Happy hour jusqu'à ${hh.fin} : −${Math.round(hh.taux * 100)} % sur ${hhPortee(hh)} avec le billet` : 'Demande-le avant d\'encaisser · Abonné −10 % · billet −5 %';
   document.getElementById('qb-non').innerHTML = `Non, pas de billet<small>${mode === 'CB' ? '💳 CB' : '💶 Espèces'} · ${fmt(totalPanier())}</small>`;
   ouvrir('m-question');
   return true;
@@ -1505,7 +1507,7 @@ function questionDebut() {
   panier.questionPosee = true;
   paiementEnAttente = null;
   const hh = happyHourCourant();
-  document.getElementById('qb-txt').textContent = hh ? `🎉 Happy hour jusqu'à ${hh.fin} : −${Math.round(hh.taux * 100)} % sur ${hh.max} boissons avec le billet` : 'Scanne-le maintenant · Abonné −10 % · billet −5 %';
+  document.getElementById('qb-txt').textContent = hh ? `🎉 Happy hour jusqu'à ${hh.fin} : −${Math.round(hh.taux * 100)} % sur ${hhPortee(hh)} avec le billet` : 'Scanne-le maintenant · Abonné −10 % · billet −5 %';
   document.getElementById('qb-non').innerHTML = 'Non, pas de billet<small>la commande continue · boisson bénévole aussi</small>';
   ouvrir('m-question');
   // 2e touche rapide sur le même produit : elle ne doit ni fermer la fenêtre ni ouvrir la caméra
@@ -1860,7 +1862,7 @@ function relierBillet(t, barcode) {
   renderPanier();
   if (paiementEnAttente) setTimeout(reprendrePaiement, 600);   // question « billet ? » → on enchaîne sur le paiement, remise incluse
   if (billet.hh && !hhReste()) { vibre(200); info(`⚠️ Happy hour déjà utilisé avec ce billet (${billet.hh.max} boissons) · remise billet habituelle`); }
-  else if (billet.hh) info(`🎉 Happy hour : −${Math.round(billet.hh.taux * 100)} % sur ${hhReste()} boisson${hhReste() > 1 ? 's' : ''}` + (billetBoisson() && !boissonDejaPrise() ? ' + 1 boisson offerte' : ''));
+  else if (billet.hh) info(`🎉 Happy hour : −${Math.round(billet.hh.taux * 100)} % sur ${billet.hh.max ? hhReste() + ' boisson' + (hhReste() > 1 ? 's' : '') : 'toute la commande (sauf consigne)'}` + (billetBoisson() && !boissonDejaPrise() ? ' + 1 boisson offerte' : ''));
   else if (boissonDejaPrise()) { vibre(200); info(`⚠️ Ce billet ${billet.profil} a déjà eu sa boisson offerte · remise billet −5 % seulement`); }
   else info((t.nonVerifie ? '🎫 Billet enregistré (vérifié plus tard)' : `🎫 ${nom || 'Billet'} relié`) + ' · ' + libelleRemise() + (billetBoisson() ? '' : ' appliquée'));
 }
