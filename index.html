@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.15-fonds</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.17-cloture</p>
     </div>
   </div>
 </div>
@@ -1243,7 +1243,7 @@ function renderNet() {
   if (off) { n.className = 'net wait'; t.textContent = (att ? `Hors ligne · ${att} vente${att > 1 ? 's' : ''} gardée${att > 1 ? 's' : ''}` : 'Hors ligne · tout est à jour') + sRea; }
   else if (att) { n.className = 'net wait'; t.textContent = `Envoi en cours (${att})` + sRea; }
   else if (rea) { n.className = 'net wait'; t.textContent = `Envoi du stock reçu (${rea})`; }
-  else if (Object.values(state.clotures || {}).some(x => !x.envoyee)) { n.className = 'net wait'; t.textContent = 'Envoi du rapport…'; }
+  else if (cloturesEnAttente().length) { n.className = 'net wait'; t.textContent = 'Envoi du rapport…'; }
   else { n.className = 'net ok'; t.textContent = 'Connectée · tout est envoyé'; }
 }
 
@@ -1707,7 +1707,7 @@ window.addEventListener('online', () => { renderNet(); envoyerVentes(); envoyerR
 window.addEventListener('offline', renderNet);
 setInterval(() => chargerMatch(true), 5 * 60000);
 setInterval(() => {
-  if (state.outbox.length || Object.values(state.clotures || {}).some(x => !x.envoyee)) envoyerVentes();
+  if (state.outbox.length || cloturesEnAttente().length) envoyerVentes();
   if (reassortsEnAttente()) envoyerReassorts();          // sinon un réassort hors ligne ne repart jamais
 }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { envoyerVentes(); envoyerReassorts(); } });   // tablette rallumée au bureau
@@ -2230,19 +2230,30 @@ async function envoyerReassorts() {
     if (navigator.onLine !== false) setTimeout(envoyerReassorts, 20000);
   }
 }
+// Clôtures pas encore arrivées au Sheet : celles du match en cours ET celles d'un match archivé
+// (changement de match forcé alors que le rapport n'était pas parti : il repart quand même).
+function cloturesEnAttente() {
+  const l = Object.values(state.clotures || {});
+  Object.values(state.archives || {}).forEach(a => { if (a && a.clotures) l.push(...Object.values(a.clotures)); });
+  return l.filter(x => x && !x.envoyee);
+}
+let erreurCloture = '';
 async function envoyerCloture() {
   envoyerReassorts();
-  const cl = Object.values(state.clotures || {}).find(x => !x.envoyee);
+  const cl = cloturesEnAttente()[0];
   if (!cl || !state.url || !state.token || state.outbox.length) return;   // les ventes partent d'abord
   try {
+    // La clôture recalcule les matchs et le détail buvette côté Sheet : bien plus de 30 s quand la saison
+    // s'allonge. Avec 30 s, la tablette abandonnait avant la réponse et réessayait sans fin.
     const r = await fetchT(state.url, { method:'POST', headers:{ 'Content-Type':'text/plain;charset=utf-8' },
-      body: JSON.stringify({ action:'cloture', token: state.token, cloture: cl }) });
+      body: JSON.stringify({ action:'cloture', token: state.token, cloture: cl }) }, 180000);
     const res = await r.json();
     if (res.status !== 'ok') throw new Error(res.message || 'refus');
+    erreurCloture = '';
     cl.envoyee = true; save(); renderNet();
     if (document.getElementById('m-bilan').classList.contains('open')) afficherRapport();
     envoyerCloture();
-  } catch(e) {}
+  } catch(e) { erreurCloture = e && e.name === 'AbortError' ? 'le Sheet met trop de temps à répondre' : String(e && e.message || e); }
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -2404,13 +2415,25 @@ function fusionnerOffertes(d) {
   state.offertes = state.offertes || {};
   d.offertes.forEach(c => { state.offertes[String(c).toLowerCase()] = 1; });
 }
+let forcerChangement = 0;
 function confirmerNouveauMatch() {
   // Le verrou couvrait la clôture envoyée, pas le comptage en cours : on couvre les deux.
   const reste = resteAEnvoyer();
+  // Seul le rapport de fin de match bloque : il est archivé avec le match et repart tout seul
+  // (cloturesEnAttente lit les archives). Un 2e appui dans les 15 s permet donc de changer sans rien perdre.
+  const rapportSeul = reste.length === 1 && reste[0] === 'le rapport de fin de match';
+  if (rapportSeul && Date.now() - forcerChangement < 15000) reste.length = 0;
   if (reste.length) {
+    if (rapportSeul) {
+      forcerChangement = Date.now(); envoyerCloture();
+      info('⏳ Le rapport de fin de match n\'est pas encore arrivé au Sheet' + (erreurCloture ? ' (' + erreurCloture + ')' : '')
+        + '. Touche encore « Changer de match » : il est gardé et repartira tout seul.');
+      return;
+    }
     info('⏳ Pas encore arrivé au Sheet : ' + reste.join(', ') + '. Attends le wifi, ou clôture, avant de changer de match.');
     return;
   }
+  forcerChangement = 0;
   document.getElementById('reset-confirm').hidden = true;
   if (chargementEnAttente) { const d = chargementEnAttente; chargementEnAttente = null; appliquerChargement(d, true); }
 }
