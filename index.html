@@ -1302,7 +1302,8 @@ function gobeletRecupere(t, n) {
 const FONDS_MATCH = { 'TOU-21-11': { 'Buvette 1': 400, 'Buvette 2': 500 }, 'PAR-28-11': { 'Buvette 1': 380, 'Buvette 2': 380 },
   // Nice 05/12 : l'ID a pu rester NAN-05-12 (ancien parseur des soirées doubles), les deux clés sont posées.
   'NIC-05-12': { 'Buvette 1': 392.5, 'Buvette 2': 380 }, 'NAN-05-12': { 'Buvette 1': 392.5, 'Buvette 2': 380 },
-  'TOU-15-12': { 'Buvette 1': 340, 'Buvette 2': 380 } };   // Tourcoing 15/12 — Clément, 10/12/2026
+  'TOU-15-12': { 'Buvette 1': 340, 'Buvette 2': 380 },   // Tourcoing 15/12 — Clément, 10/12/2026
+  'POI-17-12': { 'Buvette 1': 350, 'Buvette 2': 370 } };  // Poitiers 17/12 — Clément, 17/12/2026
 function fondDefaut() {
   const m = FONDS_MATCH[state.match ? state.match.idMatch : ''] || {};
   return m[state.tab] ?? (LIEUX[state.tab] || {}).fond ?? state.fond[state.tab] ?? 0;
