@@ -447,11 +447,15 @@ function pilotageGet_(e) {
 function pilotagePost_(body) {
   if (!pilTokenOk_(body.token)) return pilJson_({ status: 'error', message: 'Jeton refusé' });
   const lock = LockService.getScriptLock();
-  lock.waitLock(25000);
+  // tryLock : si le Sheet est occupé, on répond en JSON (la tablette réessaie) au lieu d'une page d'erreur HTML.
+  if (!lock.tryLock(25000)) return pilJson_({ status: 'error', message: 'Sheet occupé, nouvel essai automatique' });
   try {
     if (body.action === 'ventes') {
       const recus = pilEnregistrerVentes_(body.ventes || []);
-      if (body.stock && body.buvette) pilMajStock_(body.buvette, body.stock);
+      // Une vente postérieure à la clôture ne doit pas écraser le stock compté à l'inventaire.
+      const lot = body.ventes || [], idmV = lot.length ? (lot[0].matchId || '') : '';
+      const clotV = idmV ? pilProp_('PIL_CLOTURE_' + idmV, {}) : {};
+      if (body.stock && body.buvette && !clotV[body.buvette]) pilMajStock_(body.buvette, body.stock);
       if (body.buvette) pilJournal_(body.buvette, null, 4);
       return pilJson_({ status: 'ok', recus: recus });
     }
@@ -1085,7 +1089,7 @@ function pilEnregistrerReassort_(r) {
     saved = new Date().toISOString(); actif.saved = saved;
     PropertiesService.getScriptProperties().setProperty('PIL_MATCH_ACTIF', JSON.stringify(actif));
   }
-  try { if (typeof majMatchs === 'function') majMatchs(true); } catch (e) {}
+  // majMatchs retiré d'ici (23/12) : recalculé par le déclencheur de 10 min, hors verrou des ventes.
   return { recu: r.id, prepa: saved, refuses: refuses, ajout: ajout };
 }
 function pilStocksPrepa_(idm) {
@@ -1361,6 +1365,9 @@ function pilEnregistrerCloture_(c) {
   if (!c.buvette) throw new Error('Clôture incomplète');
   const idm = c.matchId || 'SANS_MATCH';
   const all = pilProp_('PIL_CLOTURE_' + idm, {});
+  // Une clôture plus ancienne (renvoi en retard, archive « secours ») n'écrase jamais la plus récente.
+  const prec = all[c.buvette];
+  if (prec && prec.ts && c.ts && String(c.ts) < String(prec.ts)) return { recu: c.id, ignoree: 'plus ancienne que la clôture enregistrée' };
   all[c.buvette] = { ts: c.ts, recu: new Date().toISOString(), ventes: c.ventes, ca: c.ca, cb: c.cb, nbCb: c.nbCb,
     esp: c.esp, nbEsp: c.nbEsp, fond: c.fond, attendu: c.attendu, compte: c.compte, ecart: c.ecart,
     gobeletsSortis: c.gobeletsSortis, gobeletsRendus: c.gobeletsRendus, gob: c.gob || null, stock: c.stock || {},
@@ -1385,8 +1392,8 @@ function pilEnregistrerCloture_(c) {
     pilSetProp_('PIL_INVENTAIRE_' + idm, inv);
     pilMajStock_(c.buvette, pilStockDepuisInventaire_(inv[c.buvette]));
   } else if (c.stock && Object.keys(c.stock).length) pilMajStock_(c.buvette, c.stock);
-  try { if (typeof majMatchs === 'function') majMatchs(true); } catch (e) {}
-  try { pilotageDetailBuvette(true); } catch (e) {}
+  // Recalculs lourds retirés d'ici (23/12) : faits sous le verrou, ils dépassaient le délai des tablettes
+  // et bloquaient les ventes des autres buvettes. Le déclencheur de 10 min (pilotageTraiterBillets) les refait.
   return { recu: c.id };
 }
 
@@ -1813,8 +1820,8 @@ function pilotageTraiterBillets() {
 
   rg.setValues(data);
   try { if (typeof pennylaneImportAuto_ === 'function') pennylaneImportAuto_(); } catch (e) {}   // achats Pennylane (toutes les 6 h)
-  try { if (typeof majMatchs === 'function') majMatchs(true); } catch (e) {}   // 📅 MATCHS à jour en continu
-  try { pilotageDetailBuvette(true); } catch (e) {}                                // 🥤 DÉTAIL BUVETTE à jour en continu
+  try { if (typeof majMatchs === 'function') majMatchs(true); } catch (e) { Logger.log('majMatchs : ' + (e && e.stack || e)); }   // 📅 MATCHS à jour en continu
+  try { pilotageDetailBuvette(true); } catch (e) { Logger.log('pilotageDetailBuvette : ' + (e && e.stack || e)); }   // 🥤 DÉTAIL BUVETTE à jour en continu
   try { if (typeof graphiquesMaj === 'function') graphiquesMaj(true); } catch (e) {}  // 📈 GRAPHIQUES à jour en continu
   const bilan = relies + ' vente(s) reliée(s) · ' + credites + ' crédit(s) fidélité'
     + ' · ' + Object.keys(idxDe).length + ' événement(s) chargé(s)'

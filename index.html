@@ -595,7 +595,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.17-cloture</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.23-audit</p>
     </div>
   </div>
 </div>
@@ -640,7 +640,10 @@ function ecranSecours(err) {
       try { sessionStorage.setItem('buvette_reparee', '1'); } catch (e) {}
       if (Array.isArray(s.outbox)) garde.outbox = s.outbox;
       if (Array.isArray(s.reassorts)) garde.reassorts = s.reassorts.filter(r => r && !r.envoye);
-      if (s.clotures && typeof s.clotures === 'object') { const c = {}; Object.keys(s.clotures).forEach(b => { if (s.clotures[b] && !s.clotures[b].envoyee) c[b] = s.clotures[b]; }); if (Object.keys(c).length) garde.archives = { 'secours': { clotures: c, archiveLe: new Date().toISOString() } }; }
+      if (s.clotures && typeof s.clotures === 'object') { const c = {}; Object.keys(s.clotures).forEach(b => { if (s.clotures[b] && !s.clotures[b].envoyee) c[b] = s.clotures[b]; }); garde.archives = (s.archives && typeof s.archives === 'object') ? s.archives : {};
+        if (Object.keys(c).length) garde.archives['secours-' + Date.now()] = { clotures: c, archiveLe: new Date().toISOString() }; }
+      else if (s.archives && typeof s.archives === 'object') garde.archives = s.archives;
+      if (s.brouillons && typeof s.brouillons === 'object') garde.brouillons = s.brouillons;
       localStorage.setItem('buvette_etat_v2', JSON.stringify(garde));
     } catch (e) { alert('Réparation impossible : ' + e.message); return; }
     location.reload();
@@ -1304,15 +1307,20 @@ const FONDS_MATCH = { 'TOU-21-11': { 'Buvette 1': 400, 'Buvette 2': 500 }, 'PAR-
   'NIC-05-12': { 'Buvette 1': 392.5, 'Buvette 2': 380 }, 'NAN-05-12': { 'Buvette 1': 392.5, 'Buvette 2': 380 },
   'TOU-15-12': { 'Buvette 1': 340, 'Buvette 2': 380 },   // Tourcoing 15/12 — Clément, 10/12/2026
   'POI-17-12': { 'Buvette 1': 350, 'Buvette 2': 370 } };  // Poitiers 17/12 — Clément, 17/12/2026
+// Fond du match : d'abord celui déclaré dans le Sheet (envoyé au chargement), puis FONDS_MATCH, puis LIEUX.
+function fondsDuMatch() {
+  const srv = (state.match && state.match.fonds) || {};
+  return Object.assign({}, FONDS_MATCH[state.match ? state.match.idMatch : ''] || {}, srv);
+}
 function fondDefaut() {
-  const m = FONDS_MATCH[state.match ? state.match.idMatch : ''] || {};
+  const m = fondsDuMatch();
   return m[state.tab] ?? (LIEUX[state.tab] || {}).fond ?? state.fond[state.tab] ?? 0;
 }
 // Un fond déjà gardé dans les saisies de fin de match (Rapport ouvert avant la mise à jour du fond) masquait le fond du match :
 // on l'efface une seule fois par match, buvette et montant ; une saisie faite ensuite par le responsable est respectée.
 function appliquerFondsMatch() {
-  const idm = state.match ? state.match.idMatch : '', m = FONDS_MATCH[idm];
-  if (!m) return;
+  const idm = state.match ? state.match.idMatch : '', m = fondsDuMatch();
+  if (!Object.keys(m).length) return;
   state.fondsAppliques = state.fondsAppliques || {};
   let change = false;
   Object.keys(m).forEach(tab => {
@@ -1575,6 +1583,10 @@ function payerEspeces(donne) {
 
 function encaisser(mode) {
   if (panierVide()) return;
+  // Caisse clôturée : une vente de plus fausserait l'attendu de la clôture et le stock compté.
+  if (state.clotures && state.clotures[state.tab] && mode !== 'NON_REMB') {
+    info('🔒 Caisse clôturée. Pour encaisser encore : Rapport → « Rouvrir la caisse ».'); return;
+  }
   const benev = mode === 'BENEVOLE', nonRemb = mode === 'NON_REMB';
   if (benev && !benevolePossible()) return;
   if (nonRemb && !nonRembPossible()) return;
@@ -2008,6 +2020,14 @@ function basculerNonCompte(v) { invNonCompte = !!v; memoBrouillon(); afficherRap
 // La caisse/TPE et l'inventaire ne se font pas au même endroit : chaque saisie est gardée dans la tablette
 // (à chaque frappe, et par les boutons 💾), retrouvée en rouvrant le Rapport, et effacée à la clôture.
 function brouillon() { return (state.brouillons || {})[state.tab] || {}; }
+// Un brouillon ne compte que si le bénévole a vraiment saisi quelque chose : ouvrir le Rapport
+// enregistre des champs vides et le fond pré-rempli, ce qui ne doit pas bloquer le changement de match.
+function brouillonSaisi(b) {
+  b = b || brouillon();
+  const plein = v => Array.isArray(v) ? v.some(plein) : v != null && String(v).trim() !== '';
+  const fondSaisi = plein(b.fond) && Number(String(b.fond).replace(',', '.')) !== fondDefaut();
+  return fondSaisi || plein(b.compte) || plein(b.tpe) || !!b.nc || Object.values(b.inv || {}).some(plein);
+}
 // Tout ce qui n'est pas encore arrivé au Sheet. Sert de verrou avant de changer de match :
 // effacer un brouillon de clôture jamais transmis est une perte de données sèche.
 function resteAEnvoyer() {
@@ -2015,7 +2035,7 @@ function resteAEnvoyer() {
   if ((state.outbox || []).length) r.push((state.outbox || []).length + ' vente(s)');
   if (Object.values(state.clotures || {}).some(x => !x.envoyee)) r.push('le rapport de fin de match');
   if ((state.reassorts || []).some(x => !x.envoye)) r.push('du stock reçu en cours de match');
-  if (Object.keys(brouillon()).length) r.push('un comptage commencé mais pas clôturé');
+  if (brouillonSaisi()) r.push('un comptage commencé mais pas clôturé');
   return r;
 }
 function memoBrouillon(partie) {
@@ -2238,10 +2258,12 @@ function cloturesEnAttente() {
   return l.filter(x => x && !x.envoyee);
 }
 let erreurCloture = '';
+let clotureEnVol = false;
 async function envoyerCloture() {
   envoyerReassorts();
   const cl = cloturesEnAttente()[0];
-  if (!cl || !state.url || !state.token || state.outbox.length) return;   // les ventes partent d'abord
+  if (clotureEnVol || !cl || !state.url || !state.token || state.outbox.length) return;   // les ventes partent d'abord
+  clotureEnVol = true;
   try {
     // La clôture recalcule les matchs et le détail buvette côté Sheet : bien plus de 30 s quand la saison
     // s'allonge. Avec 30 s, la tablette abandonnait avant la réponse et réessayait sans fin.
@@ -2252,8 +2274,10 @@ async function envoyerCloture() {
     erreurCloture = '';
     cl.envoyee = true; save(); renderNet();
     if (document.getElementById('m-bilan').classList.contains('open')) afficherRapport();
+    clotureEnVol = false;
     envoyerCloture();
   } catch(e) { erreurCloture = e && e.name === 'AbortError' ? 'le Sheet met trop de temps à répondre' : String(e && e.message || e); }
+  finally { clotureEnVol = false; }
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -2357,6 +2381,7 @@ async function chargerMatch(auto) {
     if (d.produits && Object.keys(d.produits).length && panierVide()) { state.prix = d.produits; appliquerPrix(); renderTiles(); }
     if (auto && !nouveau && state.match && state.match.prepa === d.match.prepa) {
       if (d.billetsOk) { const m = {}; (d.billets || []).forEach(([code, id, tarif, nom, profil]) => { m[code] = [id, tarif, nom || '', profil || '']; }); state.billets = m; }
+      if (d.fonds && typeof d.fonds === 'object') { state.match.fonds = d.fonds; appliquerFondsMatch(); }
       fusionnerOffertes(d); save(); renderPanier();
       return;
     }
@@ -2376,7 +2401,8 @@ function appliquerPrix() {
 function appliquerChargement(d, nouveau) {
   if (d.produits && Object.keys(d.produits).length) { state.prix = d.produits; appliquerPrix(); }
   const reassort = !nouveau && state.match && state.match.prepa && state.match.prepa !== d.match.prepa;
-  state.match = { eventId: d.match.eventId, idMatch: d.match.idMatch, nom: d.match.nom, date: d.match.date, charge: d.charge, prepa: d.match.prepa };
+  const ancien = (state.match && state.match.idMatch) || 'inconnu';   // AVANT d'écraser state.match
+  state.match = { eventId: d.match.eventId, idMatch: d.match.idMatch, nom: d.match.nom, date: d.match.date, charge: d.charge, prepa: d.match.prepa, fonds: (d.fonds && typeof d.fonds === 'object') ? d.fonds : {} };
   state.futLitres = d.futLitres || 30;
   state.stocks[state.tab] = Object.assign({}, d.stock || {});
   // Stock reçu en cours de match pas encore arrivé au Sheet : on le garde
@@ -2387,16 +2413,20 @@ function appliquerChargement(d, nouveau) {
     // On ARCHIVE le match précédent avant de remettre les compteurs à zéro. Avant, clôtures,
     // brouillons, mouvements de caisse et relevés étaient simplement effacés : si quelque chose
     // n'était pas arrivé au Sheet, c'était perdu sans trace. Deux matchs sont conservés.
-    const ancien = (state.match && state.match.idMatch) || 'inconnu';
     const aArchiver = { clotures: state.clotures || {}, brouillons: state.brouillons || {},
       mouvCaisse: state.mouvCaisse || {}, releves: state.releves || {}, fond: state.fond || {},
       stocks: state.stocks || {}, archiveLe: new Date().toISOString() };
     const plein = Object.keys(aArchiver.clotures).length || Object.keys(aArchiver.brouillons).length
       || Object.keys(aArchiver.mouvCaisse).length || Object.keys(aArchiver.releves).length;
     state.archives = state.archives || {};
-    if (plein) state.archives[ancien] = aArchiver;
-    const ids = Object.keys(state.archives);
-    if (ids.length > 2) ids.slice(0, ids.length - 2).forEach(k => { delete state.archives[k]; });
+    if (plein) {
+      const prec = state.archives[ancien];   // même ID déjà archivé : on fusionne, on n'écrase pas un rapport non parti
+      if (prec && prec.clotures) Object.keys(prec.clotures).forEach(b => { const x = prec.clotures[b]; if (x && !x.envoyee && !aArchiver.clotures[b]) aArchiver.clotures[b] = x; });
+      state.archives[ancien] = aArchiver;
+    }
+    // On ne purge que les archives dont tous les rapports sont arrivés au Sheet
+    const aPurger = Object.keys(state.archives).filter(k => !Object.values(state.archives[k].clotures || {}).some(x => x && !x.envoyee));
+    while (Object.keys(state.archives).length > 2 && aPurger.length) delete state.archives[aPurger.shift()];
     state.cumul = {}; state.historique = []; state.clotures = {}; state.brouillons = {}; state.mouvCaisse = {}; state.releves = {}; state.modeFin = false; derniereCmd = null; state.forcer = {}; state.offertes = {}; state.hh = {}; panier = nouveauPanier(); billet = null;
   }
   else if (reassort) state.forcer = {};   // nouveau stock reçu : on refait confiance au comptage
