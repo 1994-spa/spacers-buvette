@@ -11,5 +11,6 @@
 cd "$(dirname "$0")" || exit 1
 echo "=== Cache en tranches ==="      && node cache-en-tranches.test.js   || exit 1
 echo && echo "=== Liaison des billets ===" && node liaison-billets.test.js    || exit 1
+echo && echo "=== Règles de pilotage (audit 23/12) ===" && node regles-pilotage.test.js || exit 1
 echo && echo "=== Fidélité par lot ==="     && node fidelite-par-lot.test.js  || exit 1
 echo && echo "Tous les tests passent."

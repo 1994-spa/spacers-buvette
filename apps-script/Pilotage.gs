@@ -44,7 +44,6 @@ const PIL = {
   BUVETTES: ['Buvette 1', 'Buvette 2', 'Buvette 3'],
   // Pas de caisse espèces : CB uniquement, aucun remboursement de gobelet (même réglage dans la tablette, LIEUX)
   BUVETTES_SANS_CAISSE: ['Buvette 3'],
-  // Fond de caisse de départ, identique à chaque match de la saison (même réglage dans la tablette, LIEUX).
   // Le fond saisi à la clôture de caisse, s'il a été envoyé, prime pour ce match.
   // Fond de caisse : PLUS DE VALEUR PAR DÉFAUT. Décision de Clément du 07/11, inscrite au
   // registre transverse le 23/11 : « il n'est pas fixe, Clément le communique avant chaque
@@ -829,6 +828,28 @@ function pilAdversaireTickie_(nom) {
 function pilIdm_(adv, dateMatch) {
   return String(adv).replace(/[^A-Za-zÀ-ÿ]/g, '').slice(0, 3).toUpperCase() + '-' + dateMatch.slice(8, 10) + '-' + dateMatch.slice(5, 7);
 }
+// L'ID_MATCH n'a pas d'année (ADV-JJ-MM) : le même adversaire le même jour une autre saison
+// retomberait sur l'ID d'un match déjà joué et mélangerait préparation, clôtures et ventes.
+// Si l'ID calculé est déjà pris — par une autre ligne de 📅 MATCHS (idsPris) ou par une
+// préparation / clôture déjà enregistrée — on le suffixe de l'année sur deux chiffres (-AA).
+// Aucun ID existant n'est renommé par cette règle : elle ne sert qu'à choisir un ID neuf.
+function pilIdPris_(id, idsPris) {
+  if ((idsPris || []).indexOf(id) >= 0) return true;
+  const p = PropertiesService.getScriptProperties();
+  return p.getProperty('PIL_PREPA_' + id) != null || p.getProperty('PIL_CLOTURE_' + id) != null;
+}
+function pilIdLibre_(base, dateMatch, idsPris) {
+  if (!pilIdPris_(base, idsPris)) return base;
+  const avecAnnee = base + '-' + String(dateMatch).slice(2, 4);
+  if (!pilIdPris_(avecAnnee, idsPris)) return avecAnnee;
+  for (let n = 2; n < 50; n++) if (!pilIdPris_(avecAnnee + '-' + n, idsPris)) return avecAnnee + '-' + n;
+  throw new Error('Aucun ID_MATCH libre pour ' + base);
+}
+// Vrai si id est la forme de base ou la forme suffixée (-AA, -AA-n) attendue pour ce match.
+function pilIdConforme_(id, base, dateMatch) {
+  const a = base + '-' + String(dateMatch).slice(2, 4);
+  return id === base || id === a || id.indexOf(a + '-') === 0;
+}
 // Combien de cellules AILLEURS que dans 📅 MATCHS portent cet ID_MATCH (ventes, détail, clôtures…).
 // En cas de doute on renvoie 1 : on ne renomme pas un ID auquel des données peuvent être rattachées.
 function pilCompterRefs_(idm) {
@@ -899,7 +920,11 @@ function pilCorrigerAdversaires_(evs) {
       if (pilNomNorm_(advAct).toLowerCase().trim() === pilNomNorm_(adv).toLowerCase().trim()) return;   // déjà bon
       sh.getRange(r + 1, cAdv + 1).setValue(adv);
       let note = '🛠️ ' + (idAct || '(sans ID)') + ' : adversaire « ' + (advAct || 'vide') + ' » → « ' + adv + ' »';
-      const idAttendu = pilIdm_(adv, ev.dateMatch);
+      // Même règle que la création (pilIdLibre_) : l'ID corrigé ne doit pas tomber sur celui d'un
+      // autre match (autre saison, même adversaire et même jour) ni sur des propriétés existantes.
+      const base = pilIdm_(adv, ev.dateMatch);
+      const autres = d.filter(function (x, i) { return i > 0 && i !== r; }).map(function (x) { return String(x[cId]); });
+      const idAttendu = pilIdConforme_(idAct, base, ev.dateMatch) ? idAct : pilIdLibre_(base, ev.dateMatch, autres);
       if (idAttendu !== idAct) {
         const n = pilCompterRefs_(idAct);
         if (n) note += ' · ID_MATCH gardé (' + n + ' ligne(s) déjà rattachée(s) à ' + idAct + ')';
@@ -938,7 +963,7 @@ function pilIdMatch_(ev, creer) {
   // Adversaire = segment « Spacer's vs … » du nom Tickie. Introuvable : on n'invente pas de ligne.
   const adv = pilAdversaireTickie_(ev.nom);
   if (!adv) { Logger.log('Nom Tickie sans segment Spacer\'s, match non créé : ' + ev.nom); return ''; }
-  const idm = pilIdm_(adv, ev.dateMatch);
+  const idm = pilIdLibre_(pilIdm_(adv, ev.dateMatch), ev.dateMatch, d.slice(1).map(function (x) { return String(x[cId]); }));
   if (cEv < 0) cEv = pilAjouterColonne_(sh, 'TICKIE_EVENT_ID');
   const hh = sh.getRange(1, 1, 1, sh.getLastColumn()).getValues()[0].map(String);
   sh.appendRow(ligneMatch_(hh, {
@@ -998,6 +1023,14 @@ function pilEnregistrerPrepa_(eventId, stocks) {
   const aujourdhui = pilDate_(now);
   const futur = !ev.dateMatch || ev.dateMatch >= aujourdhui;
   const actifAvant = pilActif_();
+  // Le jour d'un match, préparer le match SUIVANT ne doit pas retirer aux tablettes le match du
+  // soir : elles basculeraient en pleine soirée et encaisseraient sur le mauvais match.
+  if (futur && actifAvant && actifAvant.idMatch && actifAvant.idMatch !== idm && ev.dateMatch > aujourdhui
+      && pilDateMatch_(actifAvant) === aujourdhui) {
+    return { idMatch: idm, saved: now.toISOString(), actif: false, actifInchange: actifAvant.idMatch,
+      message: 'Stock enregistré pour ' + idm + ' : le match du jour ' + actifAvant.idMatch + ' reste le match actif des tablettes. '
+        + 'Enregistre à nouveau cette préparation après le match (ou demain) pour que ' + idm + ' devienne le match actif.' };
+  }
   if (futur) {
     const actifCell = SpreadsheetApp.getActiveSpreadsheet().getRangeByName('MATCH_ACTIF');   // 🏠 ACCUEIL
     if (actifCell) actifCell.setValue(idm); else { const pilot = pilSheet_('PILOTAGE'); if (pilot) pilot.getRange('B9').setValue(idm); }
@@ -1134,6 +1167,16 @@ function pilotageFondsCaisse() {
     + '\n\nLe fond saisi par le bénévole à la clôture reste prioritaire sur cette valeur.');
 }
 
+// Date (aaaa-mm-jj) d'un match { eventId, idMatch } : Tickie d'abord, sinon la colonne DATE de 📅 MATCHS.
+function pilDateMatch_(m) {
+  try { const ev = m.eventId ? pilEvent_(m.eventId) : null; if (ev && ev.dateMatch) return ev.dateMatch; } catch (e) { Logger.log('pilDateMatch_ (Tickie) : ' + e); }
+  try {
+    const sh = feuille_('MATCHS'); if (!sh) return '';
+    const d = sh.getDataRange().getValues(), h = d[0].map(String), cId = h.indexOf('ID_MATCH'), cDate = h.indexOf('DATE');
+    for (let r = 1; r < d.length; r++) if (String(d[r][cId]) === String(m.idMatch) && d[r][cDate]) return pilDate_(d[r][cDate]);
+  } catch (e) { Logger.log('pilDateMatch_ (📅 MATCHS) : ' + e); }
+  return '';
+}
 function pilActif_() { try { return JSON.parse(PropertiesService.getScriptProperties().getProperty('PIL_MATCH_ACTIF') || 'null'); } catch (e) { return null; } }
 function pilLirePrepa_(eventId) {
   const actif = pilActif_();
@@ -1178,9 +1221,8 @@ function pilChargerTablette_(buvette) {
     stockCat: (function () { const o = {}; pilLignesStock_().forEach(function (l) { o[l[0]] = { unite: l[3], services: l[4] }; }); return o; })(),
     billets: billets, billetsOk: billetsOk, offertes: pilBoissonsOffertes_(actif.idMatch), hh: pilHappyHourServies_(actif.idMatch),
     // Fond de caisse déclaré pour CE match (registre transverse du 07/11 : il n'est pas fixe).
-    // La tablette porte encore une table codée en dur avec le seul match de Tours : tant qu'elle
-    // ne lit pas ce champ, elle pré-remplira 350 ou 450 € à la clôture, qui sont faux. Le champ
-    // est envoyé dès maintenant pour qu'un déploiement de la tablette suffise à le brancher.
+    // La tablette (2026.12.23-audit2) le lit en premier ; sans fond déclaré, le champ fond reste vide
+    // et doit être saisi à la clôture (plus aucun 350 / 450 € par défaut).
     fonds: pilFondsMatch_(actif.idMatch), charge: new Date().toISOString() };
 }
 // Billets « place + boisson » dont la boisson a déjà été donnée pendant ce match (toutes buvettes), ventes annulées exclues
@@ -1427,7 +1469,8 @@ function pilEnregistrerInventaire_(eventId, inventaires) {
     if (PIL.BUVETTES.indexOf(b) >= 0) pilMajStock_(b, pilStockDepuisInventaire_(inv[b]));
   });
   pilSetProp_('PIL_INVENTAIRE_' + idm, inv);
-  try { if (typeof majMatchs === 'function') majMatchs(true); } catch (e) {}
+  // Pas de majMatchs(true) ici : appelé sous le verrou de script, ce recalcul complet bloquait les
+  // ventes des tablettes (même correctif que la clôture). Le déclencheur de 10 min le refait.
   return { idMatch: idm, inventaire: inv };
 }
 
@@ -1484,39 +1527,53 @@ function pilDashboard_(eventId) {
   const rows = data.filter(function (r) {
     return idm ? String(r[PIL_I['ID_MATCH']]) === idm : (ev && pilDate_(r[PIL_I['Horodatage']]) === ev.dateMatch);
   });
-  const buv = { ca: 0, ventes: rows.length, consignes: 0, rendues: 0, parBuvette: {}, parProduit: {}, parQuartHeure: {},
+  // Même définition que 📅 MATCHS (Code.gs, agregerMatchs_) : boissons bénévoles exclues, CA = boissons hors
+  // consignes (Total − Consignes + + Consignes rendues), une « vente » a au moins un article ou un CA boissons
+  // non nul (un simple remboursement de gobelet n'en est pas une), une annulation retire la vente annulée (−1).
+  const buv = { ca: 0, ventes: 0, consignes: 0, rendues: 0, parBuvette: {}, parProduit: {}, parQuartHeure: {},
     reliees: { ventes: 0, ca: 0 }, parFamilleTarif: {}, paiement: { CB: 0, ESP: 0, inconnu: 0 }, annulations: 0 };
   const nb0 = function () { return { ca: 0, ventes: 0, cb: 0, esp: 0, consignes: 0, rendues: 0, reliees: 0, produits: {} }; };
   PIL.BUVETTES.forEach(function (b) { buv.parBuvette[b] = nb0(); });
   pilProduitsCols_().forEach(function (p) { buv.parProduit[p[0]] = { nom: p[1], qte: 0 }; });
+  const colsV = pilColsVentes_();   // lu une fois (propriété de script), pas à chaque ligne
   rows.forEach(function (r) {
-    const tot = Number(r[PIL_I['Total €']]) || 0, b = r[PIL_I['Buvette']] || '?';
-    const annul = /^annulation/.test(String(r[PIL_I['Fidélité']]));
     const pay = String(r[cPay] || '');
-    buv.paiement[pay === 'CB' || pay === 'ESP' ? pay : 'inconnu'] += tot;
-    if (annul) { buv.annulations++; buv.ventes -= 2; }   // la ligne d'annulation et la vente annulée ne comptent plus
-    buv.ca += tot;
-    buv.consignes += Number(r[PIL_I['Consignes +']]) || 0;
-    buv.rendues += Number(r[PIL_I['Consignes rendues']]) || 0;
+    if (pay === 'BENEVOLE') return;                          // boisson offerte : ni vente ni CA
+    const tot = Number(r[PIL_I['Total €']]) || 0, b = r[PIL_I['Buvette']] || '?';
+    const cp = Number(r[PIL_I['Consignes +']]) || 0, cr = Number(r[PIL_I['Consignes rendues']]) || 0;
+    const ca = tot - cp + cr;                                // boissons, hors consignes
+    const annul = /^annulation/.test(String(r[PIL_I['Fidélité']]));
+    const sens = pilEstVente_(r, colsV.length, ca) ? (annul ? -1 : 1) : 0;
+    const relie = !!(r[PIL_I['ID billet']] || r[PIL_I['Code-barres']]);
+    buv.paiement[pay === 'CB' || pay === 'ESP' ? pay : 'inconnu'] += tot;   // encaissements (consignes comprises)
+    if (annul) buv.annulations++;
+    buv.ventes += sens;
+    buv.ca += ca;
+    buv.consignes += cp;
+    buv.rendues += cr;
     const pb = buv.parBuvette[b] = buv.parBuvette[b] || nb0();
-    pb.ca += tot; pb.ventes += annul ? -1 : 1;
+    pb.ca += ca; pb.ventes += sens;
     if (pay === 'CB') pb.cb += tot; else if (pay === 'ESP') pb.esp += tot;
-    pb.consignes += Number(r[PIL_I['Consignes +']]) || 0;
-    pb.rendues += Number(r[PIL_I['Consignes rendues']]) || 0;
-    if (r[PIL_I['ID billet']] || r[PIL_I['Code-barres']]) pb.reliees++;
-    pilColsVentes_().forEach(function (ref, i) {
+    pb.consignes += cp;
+    pb.rendues += cr;
+    if (relie && sens > 0) pb.reliees++;
+    colsV.forEach(function (ref, i) {
       const q = Number(r[PIL_NB + i]) || 0;
       if (buv.parProduit[ref]) buv.parProduit[ref].qte += q;
       if (q) pb.produits[ref] = (pb.produits[ref] || 0) + q;
     });
     const d = new Date(r[PIL_I['Horodatage']]);
-    const q = Utilities.formatDate(new Date(Math.floor(d.getTime() / 900000) * 900000), pilTz_(), 'HH:mm');
-    buv.parQuartHeure[q] = (buv.parQuartHeure[q] || 0) + tot;
+    if (!isNaN(d)) {
+      const q = Utilities.formatDate(new Date(Math.floor(d.getTime() / 900000) * 900000), pilTz_(), 'HH:mm');
+      buv.parQuartHeure[q] = (buv.parQuartHeure[q] || 0) + ca;
+    }
+    if (!sens && Math.abs(ca) < 0.005) return;               // gobelets seuls : hors familles de tarif
     const fam = pilFamilleTarif_(r[PIL_I['Tarif billet']], r[PIL_I['Code-barres']]);
     buv.parFamilleTarif[fam] = buv.parFamilleTarif[fam] || { ventes: 0, ca: 0 };
-    buv.parFamilleTarif[fam].ventes++; buv.parFamilleTarif[fam].ca += tot;
-    if (r[PIL_I['ID billet']] || r[PIL_I['Code-barres']]) { buv.reliees.ventes++; buv.reliees.ca += tot; }
+    buv.parFamilleTarif[fam].ventes += sens; buv.parFamilleTarif[fam].ca += ca;
+    if (relie) { if (sens > 0) buv.reliees.ventes++; buv.reliees.ca += ca; }
   });
+  buv.ca = Math.round(buv.ca * 100) / 100;
   // Écocups par taille (⚙️ détail ventes : E33 / E50, E01 = ancien → 33)
   buv.gob = { s33: 0, r33: 0, s50: 0, r50: 0 };
   const vd = idm ? feuille_('DETAIL') : null;
@@ -1561,6 +1618,12 @@ function pilDashboard_(eventId) {
     serie: graph.serie, saison: graph.saison, fonds: pilFondsMatch_(idm), sansCaisse: PIL.BUVETTES_SANS_CAISSE };
 }
 
+// Une ligne de 🧾 VENTES est une « vente » si elle porte au moins un article ou un CA boissons non nul
+// (règle de 📅 MATCHS, Code.gs agregerMatchs_) : un remboursement de gobelet seul n'en est pas une.
+function pilEstVente_(r, nbCols, ca) {
+  for (let i = 0; i < nbCols; i++) if (Math.abs(Number(r[PIL_NB + i]) || 0) > 0) return true;
+  return Math.abs(ca) >= 0.005;
+}
 // ── Graphiques du tableau de bord ────────────────────────────────────────
 // serie  : le match, par quart d'heure — CA boissons (hors consignes) par buvette, CB / espèces, espèces par buvette,
 //          écocups sortis / revenus (rendus + plus d'espèces + récupérés).
@@ -1574,6 +1637,8 @@ function pilGraphiques_(data, rows, idm, serieSeule) {   // serieSeule : pas de 
   const ecartee = function (r) { return annulees[String(r[PIL_I['ID vente']])] || /^annulation/.test(String(r[PIL_I['Fidélité']])); };
   const boissons = function (r) { return (Number(r[PIL_I['Total €']]) || 0) - (Number(r[PIL_I['Consignes +']]) || 0) + (Number(r[PIL_I['Consignes rendues']]) || 0); };
   const relie = function (r) { return !!(r[PIL_I['ID billet']] || r[PIL_I['Code-barres']]); };
+  const nbColsV = pilColsVentes_().length;
+  const estVente = function (r) { return pilEstVente_(r, nbColsV, boissons(r)); };
 
   // Le match affiché
   const serie = {};
@@ -1588,7 +1653,7 @@ function pilGraphiques_(data, rows, idm, serieSeule) {   // serieSeule : pas de 
     p.ca[b] = (p.ca[b] || 0) + boissons(r);
     if (pay === 'CB') p.cb += tot;
     else if (pay === 'ESP') { p.esp += tot; p.espB[b] = (p.espB[b] || 0) + tot; }
-    if (boissons(r) > 0) p.ventes++;
+    if (estVente(r)) p.ventes++;
   });
 
   // Écocups revenus sans remboursement (plus d'espèces, récupérés) : onglet technique à part
@@ -1629,7 +1694,7 @@ function pilGraphiques_(data, rows, idm, serieSeule) {   // serieSeule : pas de 
     if (pay === 'BENEVOLE') return;
     const ca = boissons(r);
     o.ca += ca;
-    if (ca <= 0) return;                     // remboursement de gobelets seul : pas une vente de boisson
+    if (!estVente(r)) return;                // remboursement de gobelets seul : pas une vente (règle de 📅 MATCHS)
     const pb = o.parBuvette[b] = o.parBuvette[b] || { ventes: 0, reliees: 0 };
     o.ventes++; pb.ventes++;
     if (relie(r)) { o.reliees++; pb.reliees++; }
@@ -1665,7 +1730,30 @@ function pilAffluenceTickie_(idm) { return 0; }   // compatibilité Code.gs V12 
 // Désormais : une seule liste de billets par événement concerné (pilIndexBillets_),
 // un seul passage de fidélité (_fidCrediterLot_), et des gardes de temps qui laissent
 // toujours de quoi finir les recalculs.
+// Passage unique : le déclencheur de 10 min et le menu peuvent se chevaucher. Deux passages
+// simultanés liraient les mêmes ventes, crédieraient deux fois les mêmes points, et le second
+// rg.setValues réécrirait la colonne Fidélité avec une image périmée. Un jeton horodaté
+// (PIL_TB_RUN), posé sous un verrou court, laisse passer un seul passage ; un jeton de plus
+// de 7 min (passage tué par la limite des 6 min d'Apps Script) est considéré comme abandonné.
+const PIL_TB_RUN_MS = 7 * 60000;
 function pilotageTraiterBillets() {
+  const p = PropertiesService.getScriptProperties(), lock = LockService.getScriptLock();
+  let jeton = '';
+  if (!lock.tryLock(5000)) { Logger.log('Liaison des billets : verrou occupé, passage ignoré.'); return; }
+  try {
+    const prec = Number(p.getProperty('PIL_TB_RUN')) || 0;
+    if (prec && Date.now() - prec < PIL_TB_RUN_MS) {
+      const msg = 'Liaison des billets déjà en cours depuis ' + Math.round((Date.now() - prec) / 1000) + ' s : ce passage est ignoré.';
+      Logger.log(msg); try { SpreadsheetApp.getActiveSpreadsheet().toast(msg); } catch (e) {}
+      return;
+    }
+    jeton = String(Date.now());
+    p.setProperty('PIL_TB_RUN', jeton);
+  } finally { lock.releaseLock(); }
+  try { pilTraiterBilletsPassage_(); }
+  finally { try { if (p.getProperty('PIL_TB_RUN') === jeton) p.deleteProperty('PIL_TB_RUN'); } catch (e) { Logger.log('PIL_TB_RUN : ' + e); } }
+}
+function pilTraiterBilletsPassage_() {
   // L'horloge démarre AVANT tout le reste. pilotageSyncMatchs, déclenché une fois par
   // heure juste en dessous, parcourt lui-même les billets de tous les matchs de la
   // saison : s'il consomme 200 s et que l'horloge ne démarre qu'après, les gardes de
@@ -1681,10 +1769,14 @@ function pilotageTraiterBillets() {
     }
   } catch (e) {}
   if (Date.now() - (Number(PropertiesService.getScriptProperties().getProperty('PIL_SYNC')) || 0) > 3600000) {
-    try { pilotageSyncMatchs(true); } catch (e) {}
+    try { pilotageSyncMatchs(true); } catch (e) { Logger.log('pilotageSyncMatchs : ' + (e && e.stack || e)); }
   }
   const sh = feuille_('VENTES');
-  if (!sh || sh.getLastRow() < 2) { try { if (typeof pennylaneImportAuto_ === 'function') pennylaneImportAuto_(); if (typeof majMatchs === 'function') majMatchs(true); } catch (e) {} return; }
+  if (!sh || sh.getLastRow() < 2) {
+    try { if (typeof pennylaneImportAuto_ === 'function') pennylaneImportAuto_(); } catch (e) { Logger.log('pennylaneImportAuto_ : ' + (e && e.stack || e)); }
+    try { if (typeof majMatchs === 'function') majMatchs(true); } catch (e) { Logger.log('majMatchs : ' + (e && e.stack || e)); }
+    return;
+  }
   const rg = sh.getRange(2, 1, sh.getLastRow() - 1, PIL_NB);
   const data = rg.getValues();
   let relies = 0, credites = 0;
@@ -1771,7 +1863,8 @@ function pilotageTraiterBillets() {
     // Points sur les consommations, hors consignes
     const montant = (Number(r[PIL_I['Total €']]) || 0) - (Number(r[PIL_I['Consignes +']]) || 0) + (Number(r[PIL_I['Consignes rendues']]) || 0);
     if ((fidLot || fidUn) && c.email && montant > 0) {
-      credits.push({ carte: c.email, nom: c.nom, montant: montant,
+      // idVente : _fidCrediterLot_ s'en sert pour ne jamais créditer deux fois la même vente (ignoré par un Fidelite.gs plus ancien)
+      credits.push({ carte: c.email, nom: c.nom, montant: montant, idVente: String(r[PIL_I['ID vente']]),
         matchId: r[PIL_I['ID_MATCH']], tab: r[PIL_I['Buvette']], dateStr: pilDate_(r[PIL_I['Horodatage']]) });
       notesAvant.push([r, String(r[PIL_I['Fidélité']] || ''), c.email]);
       noter(r, Math.floor(montant) + ' pts'); credites++;
@@ -1813,10 +1906,10 @@ function pilotageTraiterBillets() {
   }
 
   rg.setValues(data);
-  try { if (typeof pennylaneImportAuto_ === 'function') pennylaneImportAuto_(); } catch (e) {}   // achats Pennylane (toutes les 6 h)
+  try { if (typeof pennylaneImportAuto_ === 'function') pennylaneImportAuto_(); } catch (e) { Logger.log('pennylaneImportAuto_ : ' + (e && e.stack || e)); }   // achats Pennylane (toutes les 6 h)
   try { if (typeof majMatchs === 'function') majMatchs(true); } catch (e) { Logger.log('majMatchs : ' + (e && e.stack || e)); }   // 📅 MATCHS à jour en continu
   try { pilotageDetailBuvette(true); } catch (e) { Logger.log('pilotageDetailBuvette : ' + (e && e.stack || e)); }   // 🥤 DÉTAIL BUVETTE à jour en continu
-  try { if (typeof graphiquesMaj === 'function') graphiquesMaj(true); } catch (e) {}  // 📈 GRAPHIQUES à jour en continu
+  try { if (typeof graphiquesMaj === 'function') graphiquesMaj(true); } catch (e) { Logger.log('graphiquesMaj : ' + (e && e.stack || e)); }  // 📈 GRAPHIQUES à jour en continu
   const bilan = relies + ' vente(s) reliée(s) · ' + credites + ' crédit(s) fidélité'
     + ' · ' + Object.keys(idxDe).length + ' événement(s) chargé(s)'
     + (secours ? ' · ' + secours + ' appel(s) unitaire(s)' : '')
@@ -2304,7 +2397,7 @@ function pilotageDetailBuvette(silencieux) {
   sh.clear();
   const nc = AFF_COLS.length, navy = typeof NAVY !== 'undefined' ? NAVY : '#0b1f33', jaune = typeof YELLOW !== 'undefined' ? YELLOW : '#ffd400';
   sh.getRange(1, 1).setValue('🥤 DÉTAIL BUVETTE — alcool / sans alcool, écocups, espèces').setFontSize(16).setFontWeight('bold').setFontColor(navy);
-  sh.getRange(2, 1).setValue("Mis à jour automatiquement (clôtures + toutes les 10 min). Chaque match est figé 🔒 deux jours après sa date : ses chiffres sont conservés et ne bougent plus (menu 🔓 pour en recalculer un). Non remboursés = vendus − rendus : gardés par le spectateur, rapportés mais pas remboursés faute d'espèces (bouton 🚫 de la tablette, à partir du match contre Sète), ou récupérés sur le comptoir / ramassés sans demande de remboursement (bouton 🫙, à partir du match contre Cannes). Stock et rachat : onglet 🥤 STOCK ÉCOCUPS. Par buvette, un gobelet vendu à une buvette et rendu à une autre fausse un peu le détail : se fier au total du match. Fond de caisse minimum = pire déficit d'espèces pendant le match (consignes payées en CB et remboursées en liquide), monnaie à rendre non comprise. Fond de départ = fond saisi à la clôture, sinon fond de la saison (B1 350 €, B2 450 €, B3 sans caisse) ; espèces attendues = fond + solde espèces ± argent pris / monnaie apportée en cours de match (notés sur la tablette, bouton 💶) ; marge négative = la caisse a dû manquer de liquide.")
+  sh.getRange(2, 1).setValue("Mis à jour automatiquement (clôtures + toutes les 10 min). Chaque match est figé 🔒 deux jours après sa date : ses chiffres sont conservés et ne bougent plus (menu 🔓 pour en recalculer un). Non remboursés = vendus − rendus : gardés par le spectateur, rapportés mais pas remboursés faute d'espèces (bouton 🚫 de la tablette, à partir du match contre Sète), ou récupérés sur le comptoir / ramassés sans demande de remboursement (bouton 🫙, à partir du match contre Cannes). Stock et rachat : onglet 🥤 STOCK ÉCOCUPS. Par buvette, un gobelet vendu à une buvette et rendu à une autre fausse un peu le détail : se fier au total du match. Fond de caisse minimum = pire déficit d'espèces pendant le match (consignes payées en CB et remboursées en liquide), monnaie à rendre non comprise. Fond de départ = fond saisi à la clôture, sinon fond déclaré pour ce match (menu 💶 Fond de caisse), sinon case vide : aucun fond par défaut (B3 sans caisse) ; espèces attendues = fond + solde espèces ± argent pris / monnaie apportée en cours de match (notés sur la tablette, bouton 💶) ; marge négative = la caisse a dû manquer de liquide.")
     .setFontStyle('italic').setFontColor('#666666').setWrap(false);
   sh.getRange(3, 1, 1, nc).setValues([AFF_COLS.map(function (c) { return c[1]; })])
     .setBackground(navy).setFontColor(jaune).setFontWeight('bold').setWrap(true).setVerticalAlignment('middle').setHorizontalAlignment('center');
@@ -2326,7 +2419,7 @@ function pilotageDetailBuvette(silencieux) {
   sh.setFrozenRows(3); sh.setFrozenColumns(4);
   sh.setColumnWidths(1, 4, 105); sh.setColumnWidths(5, nc - 4, 112);
   if (!silencieux) { try { ss.toast(out.length + ' ligne(s) dans ' + PIL_DETAIL_TAB); } catch (e) {} }
-  try { pilotageStockEcocups(true); } catch (e) {}   // 🥤 STOCK ÉCOCUPS suit le détail buvette
+  try { pilotageStockEcocups(true); } catch (e) { Logger.log('pilotageStockEcocups : ' + (e && e.stack || e)); }   // 🥤 STOCK ÉCOCUPS suit le détail buvette
   return out.length;
 }
 
