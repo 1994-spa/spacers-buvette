@@ -304,19 +304,20 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
   .side{border-left:none;border-top:2px solid var(--border);max-height:46dvh}
   .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
-@media (max-width:1100px) and (orientation:landscape){:root{--side-w:340px}.net span{display:none}}
+@media (max-width:1100px) and (orientation:landscape){:root{--side-w:340px}.net span{font-size:.72rem;max-width:150px}}
 @media (max-height:640px) and (orientation:landscape){.utils .ubtn{min-height:58px}.gobs button{min-height:46px}.pbtn{min-height:64px}.total b{font-size:2.1rem}}
 /* ── Expérience bénévole : fin de match, caisse, relève, entraînement ── */
 .hbtn .lbl{white-space:nowrap}
 .header .hbtn,.header .net,.train-tag{flex-shrink:0}
 .hbtn.hcaisse{white-space:nowrap}
 .who b{white-space:nowrap}
-@media (max-width:1400px){.net span{display:none}.hbtn .lbl.opt{display:none}}
+@media (max-width:1400px){.net span{font-size:.78rem;max-width:190px;white-space:normal;line-height:1.15}.hbtn .lbl.opt{display:none}}
 .hbtn.hcaisse{background:rgba(74,222,128,.16);border:1px solid rgba(74,222,128,.45);font-variant-numeric:tabular-nums}
 .hbtn.hcaisse.moyen{background:rgba(255,181,71,.2);border-color:rgba(255,181,71,.6);color:#ffd28a}
 .hbtn.hcaisse.bas{background:#c0262d;border-color:#ff6b72;animation:pulse 1.6s ease-in-out infinite}
 .hbtn.fin-on{background:var(--day);color:var(--night)}
 @media (max-width:1180px){.hbtn .lbl{display:none}.header{gap:10px}.logo{height:36px}}
+@media (max-width:1100px){.net span{max-width:125px;font-size:.7rem}}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,107,114,.6)}50%{box-shadow:0 0 0 8px rgba(255,107,114,0)}}
 .fin{display:grid;grid-template-columns:1.1fr 1fr .9fr;gap:12px}
 .fin .bloc{border-radius:var(--r-lg);background:var(--surface);border:2px solid var(--border);box-shadow:var(--shadow);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
@@ -595,12 +596,12 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.17-cloture</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.23-audit</p>
     </div>
   </div>
 </div>
 
-<div class="snack" id="snack" role="status" aria-live="polite"><span id="snack-txt"></span><button id="snack-btn" onclick="annulerDerniere()">↶ Annuler</button></div>
+<div class="snack" id="snack" role="status" aria-live="polite"><span id="snack-txt" onclick="this.parentNode.classList.remove('show')"></span><button id="snack-btn" onclick="annulerDerniere()">↶ Annuler</button></div>
 
 <script>
 // ═══════════════════════════════════════════════════════════════════
@@ -640,7 +641,10 @@ function ecranSecours(err) {
       try { sessionStorage.setItem('buvette_reparee', '1'); } catch (e) {}
       if (Array.isArray(s.outbox)) garde.outbox = s.outbox;
       if (Array.isArray(s.reassorts)) garde.reassorts = s.reassorts.filter(r => r && !r.envoye);
-      if (s.clotures && typeof s.clotures === 'object') { const c = {}; Object.keys(s.clotures).forEach(b => { if (s.clotures[b] && !s.clotures[b].envoyee) c[b] = s.clotures[b]; }); if (Object.keys(c).length) garde.archives = { 'secours': { clotures: c, archiveLe: new Date().toISOString() } }; }
+      if (s.clotures && typeof s.clotures === 'object') { const c = {}; Object.keys(s.clotures).forEach(b => { if (s.clotures[b] && !s.clotures[b].envoyee) c[b] = s.clotures[b]; }); garde.archives = (s.archives && typeof s.archives === 'object') ? s.archives : {};
+        if (Object.keys(c).length) garde.archives['secours-' + Date.now()] = { clotures: c, archiveLe: new Date().toISOString() }; }
+      else if (s.archives && typeof s.archives === 'object') garde.archives = s.archives;
+      if (s.brouillons && typeof s.brouillons === 'object') garde.brouillons = s.brouillons;
       localStorage.setItem('buvette_etat_v2', JSON.stringify(garde));
     } catch (e) { alert('Réparation impossible : ' + e.message); return; }
     location.reload();
@@ -1167,8 +1171,8 @@ function renderPanier() {
   const rows = [];
   CATALOGUE.forEach(p => { const q = panier.lignes[p.ref] || 0; if (q) rows.push(ligneHtml(esc(p.nom), fmt(p.pv) + ' pièce', q, q * p.pv, `retirer('${p.ref}')`, `ajouter('${p.ref}')`)); });
   const g = panier.gob || nouveauxGob();
-  [33, 50].forEach(t => { if (g['s' + t]) rows.push(ligneHtml(`🥤 Gobelet ${t}cl consigné`, '+1 € par gobelet', g['s' + t], g['s' + t] * CONSIGNE, `changeConsigne(-1,${t})`, `changeConsigne(1,${t})`)); });
-  [33, 50].forEach(t => { if (g['r' + t]) rows.push(ligneHtml(`♻️ Gobelet ${t}cl rendu`, 'consigne remboursée', g['r' + t], g['r' + t] * CONSIGNE, `changeRendue(-1,${t})`, `changeRendue(1,${t})`, true)); });
+  [33, 50].forEach(t => { if (g['s' + t]) rows.push(ligneHtml(`🥤 Gobelet ${t === 33 ? 30 : t} cl consigné`, '+1 € par gobelet', g['s' + t], g['s' + t] * CONSIGNE, `changeConsigne(-1,${t})`, `changeConsigne(1,${t})`)); });
+  [33, 50].forEach(t => { if (g['r' + t]) rows.push(ligneHtml(`♻️ Gobelet ${t === 33 ? 30 : t} cl rendu`, 'consigne remboursée', g['r' + t], g['r' + t] * CONSIGNE, `changeRendue(-1,${t})`, `changeRendue(1,${t})`, true)); });
   const off = boissonOfferte(panier.lignes);
   if (off) rows.push(`<div class="line neg remise"><span class="n">🎁 ${esc(prod(off.ref).nom)} offert(e)<small>billet ${esc(billet.profil)} · 1 boisson par billet · consigne payée</small></span><span class="step"></span><span class="m">−${fmt(off.m)}</span></div>`);
   const hhN = hhNb(panier.lignes);
@@ -1233,6 +1237,7 @@ function renderAlerts() {
   z.innerHTML = out.slice(0, 3).map(([c, t]) => `<div class="alert ${c}">${esc(t)}</div>`).join('');
 }
 
+let erreurCloture = '', erreurVentes = '';   // dernières raisons d'échec d'envoi, affichées au bénévole
 function renderNet() {
   const n = document.getElementById('net'), t = document.getElementById('net-txt');
   const off = navigator.onLine === false, att = state.outbox.length, rea = reassortsEnAttente();
@@ -1240,11 +1245,14 @@ function renderNet() {
   else if (!state.url || !state.token) { n.className = 'net off'; t.textContent = 'Non configurée'; }
   // Un réassort en attente doit se voir : c'est du stock qui manquera au coût matière.
   const sRea = rea ? ` · ${rea} réassort${rea > 1 ? 's' : ''} à envoyer` : '';
-  if (off) { n.className = 'net wait'; t.textContent = (att ? `Hors ligne · ${att} vente${att > 1 ? 's' : ''} gardée${att > 1 ? 's' : ''}` : 'Hors ligne · tout est à jour') + sRea; }
-  else if (att) { n.className = 'net wait'; t.textContent = `Envoi en cours (${att})` + sRea; }
-  else if (rea) { n.className = 'net wait'; t.textContent = `Envoi du stock reçu (${rea})`; }
-  else if (cloturesEnAttente().length) { n.className = 'net wait'; t.textContent = 'Envoi du rapport…'; }
-  else { n.className = 'net ok'; t.textContent = 'Connectée · tout est envoyé'; }
+  // Un rapport d'un match déjà archivé ne concerne plus le bénévole : il est signalé dans le Rapport, pas ici.
+  const rapportMatch = Object.values(state.clotures || {}).some(x => x && !x.envoyee);
+  if (off) { n.className = 'net wait'; t.textContent = (att ? `📶 Pas d'internet · ${att} vente${att > 1 ? 's' : ''} gardée${att > 1 ? 's' : ''}, rien n'est perdu` : '📶 Pas d\'internet · rien en attente') + sRea; }
+  else if (att && erreurVentes) { n.className = 'net off'; t.textContent = `⛔ ${erreurVentes} : appelle le responsable (rescanner le QR de configuration)`; }
+  else if (att) { n.className = 'net wait'; t.textContent = `📤 Envoi de ${att} vente${att > 1 ? 's' : ''}… rien à faire` + sRea; }
+  else if (rea) { n.className = 'net wait'; t.textContent = `📤 Envoi du stock reçu (${rea})… rien à faire`; }
+  else if (rapportMatch) { n.className = 'net wait'; t.textContent = '📄 Rapport en route… rien à faire'; }
+  else { n.className = 'net ok'; t.textContent = '✅ Tout est envoyé'; }
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1304,15 +1312,20 @@ const FONDS_MATCH = { 'TOU-21-11': { 'Buvette 1': 400, 'Buvette 2': 500 }, 'PAR-
   'NIC-05-12': { 'Buvette 1': 392.5, 'Buvette 2': 380 }, 'NAN-05-12': { 'Buvette 1': 392.5, 'Buvette 2': 380 },
   'TOU-15-12': { 'Buvette 1': 340, 'Buvette 2': 380 },   // Tourcoing 15/12 — Clément, 10/12/2026
   'POI-17-12': { 'Buvette 1': 350, 'Buvette 2': 370 } };  // Poitiers 17/12 — Clément, 17/12/2026
+// Fond du match : d'abord celui déclaré dans le Sheet (envoyé au chargement), puis FONDS_MATCH, puis LIEUX.
+function fondsDuMatch() {
+  const srv = (state.match && state.match.fonds) || {};
+  return Object.assign({}, FONDS_MATCH[state.match ? state.match.idMatch : ''] || {}, srv);
+}
 function fondDefaut() {
-  const m = FONDS_MATCH[state.match ? state.match.idMatch : ''] || {};
+  const m = fondsDuMatch();
   return m[state.tab] ?? (LIEUX[state.tab] || {}).fond ?? state.fond[state.tab] ?? 0;
 }
 // Un fond déjà gardé dans les saisies de fin de match (Rapport ouvert avant la mise à jour du fond) masquait le fond du match :
 // on l'efface une seule fois par match, buvette et montant ; une saisie faite ensuite par le responsable est respectée.
 function appliquerFondsMatch() {
-  const idm = state.match ? state.match.idMatch : '', m = FONDS_MATCH[idm];
-  if (!m) return;
+  const idm = state.match ? state.match.idMatch : '', m = fondsDuMatch();
+  if (!Object.keys(m).length) return;
   state.fondsAppliques = state.fondsAppliques || {};
   let change = false;
   Object.keys(m).forEach(tab => {
@@ -1575,6 +1588,10 @@ function payerEspeces(donne) {
 
 function encaisser(mode) {
   if (panierVide()) return;
+  // Caisse clôturée : une vente de plus fausserait l'attendu de la clôture et le stock compté.
+  if (state.clotures && state.clotures[state.tab] && mode !== 'NON_REMB') {
+    info('🔒 Caisse clôturée. Pour encaisser encore : Rapport → « Rouvrir la caisse ».'); return;
+  }
   const benev = mode === 'BENEVOLE', nonRemb = mode === 'NON_REMB';
   if (benev && !benevolePossible()) return;
   if (nonRemb && !nonRembPossible()) return;
@@ -1652,6 +1669,7 @@ function annulerDerniere() { if (derniere) annulerVente(derniere); }
 function annulerVente(id) {
   const h = state.historique.find(x => x.id === id);
   if (!h || h.annulee) return;
+  if (state.clotures && state.clotures[h.buvette || state.tab]) { info('🔒 Caisse clôturée. Pour annuler une vente : Rapport → « Rouvrir la caisse ».'); return; }
   const i = state.outbox.findIndex(v => v.id === id);
   if (i >= 0 && !enVol.has(id)) state.outbox.splice(i, 1);
   else {
@@ -1692,9 +1710,10 @@ async function envoyerVentes() {
     if (res.status !== 'ok') throw new Error(res.message || 'refus');
     const recus = new Set(res.recus || []);
     state.outbox = state.outbox.filter(v => !recus.has(v.id));
+    erreurVentes = '';
     state.envoyees += recus.size;
     save();
-  } catch(e) { /* réseau coupé : on réessaiera */ }
+  } catch(e) { erreurVentes = /jeton/i.test(String(e && e.message)) ? String(e.message) : ''; }   // réseau coupé : on réessaiera ; un refus du Sheet est affiché
   finally {
     enVol = new Set();
     envoiEnCours = false;
@@ -1930,7 +1949,9 @@ function afficherRapport() {
     ${cl ? '' : reassortHtml()}
     ${inventaireHtml(cl)}
     ${cl || !stockSuivi() ? '' : boutonEnregistrer('inv', '💾 Enregistrer l\'inventaire')}`
-    + (cl ? `<div class="msg ${cl.envoyee ? 'ok' : 'warn'}">🔒 Caisse clôturée à ${new Date(cl.ts).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })} — ${cl.envoyee ? 'rapport arrivé dans le Sheet ✅' : 'rapport gardé dans la tablette, il partira au retour du wifi 📶'}</div>
+    + Object.entries(state.archives || {}).filter(([k, a]) => Object.values((a && a.clotures) || {}).some(x => x && !x.envoyee))
+        .map(([k]) => `<div class="msg warn">📄 Rapport du match ${esc(k)} : pas encore arrivé au Sheet. Il repart tout seul, rien à faire.</div>`).join('')
+    + (cl ? `<div class="msg ${cl.envoyee ? 'ok' : 'warn'}">🔒 Caisse clôturée à ${new Date(cl.ts).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })} — ${cl.envoyee ? 'rapport arrivé dans le Sheet ✅' : 'rapport gardé dans la tablette, il repart tout seul' + (erreurCloture ? ' (dernier essai : ' + esc(erreurCloture) + ')' : ' 📶')}</div>
           <button class="btn small" style="margin-top:8px" onclick="rouvrirCaisse()">Rouvrir la caisse (corriger le comptage)</button>`
          : `<button class="btn prim" style="width:100%;margin-top:10px;min-height:60px" onclick="cloturerCaisse()">🔒 Clôturer : caisse + inventaire, envoyer le rapport</button>`
            + (stockSuivi() ? `<button class="btn" style="width:100%;margin-top:8px;min-height:54px" onclick="cloturerCaisseSeule()">💶 Clôturer la caisse seulement<small style="display:block;font-weight:600">déclare le comptage de marchandise <b>raté</b> : on garde le stock théorique, sans inventer de casse. Corrigeable au tableau de bord.</small></button>` : ''));
@@ -2008,6 +2029,14 @@ function basculerNonCompte(v) { invNonCompte = !!v; memoBrouillon(); afficherRap
 // La caisse/TPE et l'inventaire ne se font pas au même endroit : chaque saisie est gardée dans la tablette
 // (à chaque frappe, et par les boutons 💾), retrouvée en rouvrant le Rapport, et effacée à la clôture.
 function brouillon() { return (state.brouillons || {})[state.tab] || {}; }
+// Un brouillon ne compte que si le bénévole a vraiment saisi quelque chose : ouvrir le Rapport
+// enregistre des champs vides et le fond pré-rempli, ce qui ne doit pas bloquer le changement de match.
+function brouillonSaisi(b) {
+  b = b || brouillon();
+  const plein = v => Array.isArray(v) ? v.some(plein) : v != null && String(v).trim() !== '';
+  const fondSaisi = plein(b.fond) && Number(String(b.fond).replace(',', '.')) !== fondDefaut();
+  return fondSaisi || plein(b.compte) || plein(b.tpe) || !!b.nc || Object.values(b.inv || {}).some(plein);
+}
 // Tout ce qui n'est pas encore arrivé au Sheet. Sert de verrou avant de changer de match :
 // effacer un brouillon de clôture jamais transmis est une perte de données sèche.
 function resteAEnvoyer() {
@@ -2015,7 +2044,7 @@ function resteAEnvoyer() {
   if ((state.outbox || []).length) r.push((state.outbox || []).length + ' vente(s)');
   if (Object.values(state.clotures || {}).some(x => !x.envoyee)) r.push('le rapport de fin de match');
   if ((state.reassorts || []).some(x => !x.envoye)) r.push('du stock reçu en cours de match');
-  if (Object.keys(brouillon()).length) r.push('un comptage commencé mais pas clôturé');
+  if (brouillonSaisi()) r.push('un comptage commencé mais pas clôturé');
   return r;
 }
 function memoBrouillon(partie) {
@@ -2081,7 +2110,7 @@ function majInventaire() {
     const e = document.getElementById('inv-e-' + p.ref); if (!e) return;
     if (inv[p.ref] == null) { e.textContent = ''; return; }
     const d = Math.round((inv[p.ref] - stockCompte(p.ref)) * 10) / 10;
-    e.textContent = d === 0 ? '✓ juste' : (d > 0 ? '+' : '') + d.toLocaleString('fr-FR') + ' vs théorique';
+    e.textContent = invNonCompte ? 'non compté' : d === 0 ? '✓ juste' : (d > 0 ? '+' : '') + d.toLocaleString('fr-FR') + ' vs théorique';
     e.style.color = d === 0 ? 'var(--ok)' : 'var(--warn)';
   });
 }
@@ -2190,7 +2219,7 @@ function ajouterReassort() {
   if (!Object.keys(ajout).length) { info('Indique la quantité reçue'); return; }
   const st = state.stocks[state.tab] = state.stocks[state.tab] || {};
   Object.entries(ajout).forEach(([r, q]) => { st[r] = Math.round(((Number(st[r]) || 0) + q) * 100) / 100; delete (state.forcer || {})[r]; });
-  state.reassorts.push({ id: state.tab.replace(/\D/g, '') + '-RE-' + Date.now().toString(36), ts: new Date().toISOString(),
+  if (!entrainement) state.reassorts.push({ id: state.tab.replace(/\D/g, '') + '-RE-' + Date.now().toString(36), ts: new Date().toISOString(),
     eventId: state.match.eventId, matchId: state.match.idMatch, buvette: state.tab, ajout, envoye: false });
   save(); renderAll(); afficherRapport();
   info('📦 Stock ajouté à ' + state.tab);
@@ -2202,6 +2231,7 @@ function reassortsEnAttente() { return (state.reassorts || []).filter(x => !x.en
 let tpeConfirme = '';   // confirmation explicite d'un terminal inhabituel (bug 12)
 let reassortEnCours = false;
 async function envoyerReassorts() {
+  if (entrainement) { renderNet(); return; }   // mode entraînement : rien ne part au Sheet
   const r = state.reassorts.find(x => !x.envoye);
   if (!r || reassortEnCours || !state.url || !state.token) { renderNet(); return; }
   reassortEnCours = true;
@@ -2237,11 +2267,12 @@ function cloturesEnAttente() {
   Object.values(state.archives || {}).forEach(a => { if (a && a.clotures) l.push(...Object.values(a.clotures)); });
   return l.filter(x => x && !x.envoyee);
 }
-let erreurCloture = '';
+let clotureEnVol = false;
 async function envoyerCloture() {
   envoyerReassorts();
   const cl = cloturesEnAttente()[0];
-  if (!cl || !state.url || !state.token || state.outbox.length) return;   // les ventes partent d'abord
+  if (clotureEnVol || !cl || !state.url || !state.token || state.outbox.length) return;   // les ventes partent d'abord
+  clotureEnVol = true;
   try {
     // La clôture recalcule les matchs et le détail buvette côté Sheet : bien plus de 30 s quand la saison
     // s'allonge. Avec 30 s, la tablette abandonnait avant la réponse et réessayait sans fin.
@@ -2252,8 +2283,10 @@ async function envoyerCloture() {
     erreurCloture = '';
     cl.envoyee = true; save(); renderNet();
     if (document.getElementById('m-bilan').classList.contains('open')) afficherRapport();
+    clotureEnVol = false;
     envoyerCloture();
   } catch(e) { erreurCloture = e && e.name === 'AbortError' ? 'le Sheet met trop de temps à répondre' : String(e && e.message || e); }
+  finally { clotureEnVol = false; }
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -2357,6 +2390,7 @@ async function chargerMatch(auto) {
     if (d.produits && Object.keys(d.produits).length && panierVide()) { state.prix = d.produits; appliquerPrix(); renderTiles(); }
     if (auto && !nouveau && state.match && state.match.prepa === d.match.prepa) {
       if (d.billetsOk) { const m = {}; (d.billets || []).forEach(([code, id, tarif, nom, profil]) => { m[code] = [id, tarif, nom || '', profil || '']; }); state.billets = m; }
+      if (d.fonds && typeof d.fonds === 'object') { state.match.fonds = d.fonds; appliquerFondsMatch(); }
       fusionnerOffertes(d); save(); renderPanier();
       return;
     }
@@ -2376,7 +2410,8 @@ function appliquerPrix() {
 function appliquerChargement(d, nouveau) {
   if (d.produits && Object.keys(d.produits).length) { state.prix = d.produits; appliquerPrix(); }
   const reassort = !nouveau && state.match && state.match.prepa && state.match.prepa !== d.match.prepa;
-  state.match = { eventId: d.match.eventId, idMatch: d.match.idMatch, nom: d.match.nom, date: d.match.date, charge: d.charge, prepa: d.match.prepa };
+  const ancien = (state.match && state.match.idMatch) || 'inconnu';   // AVANT d'écraser state.match
+  state.match = { eventId: d.match.eventId, idMatch: d.match.idMatch, nom: d.match.nom, date: d.match.date, charge: d.charge, prepa: d.match.prepa, fonds: (d.fonds && typeof d.fonds === 'object') ? d.fonds : {} };
   state.futLitres = d.futLitres || 30;
   state.stocks[state.tab] = Object.assign({}, d.stock || {});
   // Stock reçu en cours de match pas encore arrivé au Sheet : on le garde
@@ -2387,16 +2422,20 @@ function appliquerChargement(d, nouveau) {
     // On ARCHIVE le match précédent avant de remettre les compteurs à zéro. Avant, clôtures,
     // brouillons, mouvements de caisse et relevés étaient simplement effacés : si quelque chose
     // n'était pas arrivé au Sheet, c'était perdu sans trace. Deux matchs sont conservés.
-    const ancien = (state.match && state.match.idMatch) || 'inconnu';
     const aArchiver = { clotures: state.clotures || {}, brouillons: state.brouillons || {},
       mouvCaisse: state.mouvCaisse || {}, releves: state.releves || {}, fond: state.fond || {},
       stocks: state.stocks || {}, archiveLe: new Date().toISOString() };
     const plein = Object.keys(aArchiver.clotures).length || Object.keys(aArchiver.brouillons).length
       || Object.keys(aArchiver.mouvCaisse).length || Object.keys(aArchiver.releves).length;
     state.archives = state.archives || {};
-    if (plein) state.archives[ancien] = aArchiver;
-    const ids = Object.keys(state.archives);
-    if (ids.length > 2) ids.slice(0, ids.length - 2).forEach(k => { delete state.archives[k]; });
+    if (plein) {
+      const prec = state.archives[ancien];   // même ID déjà archivé : on fusionne, on n'écrase pas un rapport non parti
+      if (prec && prec.clotures) Object.keys(prec.clotures).forEach(b => { const x = prec.clotures[b]; if (x && !x.envoyee && !aArchiver.clotures[b]) aArchiver.clotures[b] = x; });
+      state.archives[ancien] = aArchiver;
+    }
+    // On ne purge que les archives dont tous les rapports sont arrivés au Sheet
+    const aPurger = Object.keys(state.archives).filter(k => !Object.values(state.archives[k].clotures || {}).some(x => x && !x.envoyee));
+    while (Object.keys(state.archives).length > 2 && aPurger.length) delete state.archives[aPurger.shift()];
     state.cumul = {}; state.historique = []; state.clotures = {}; state.brouillons = {}; state.mouvCaisse = {}; state.releves = {}; state.modeFin = false; derniereCmd = null; state.forcer = {}; state.offertes = {}; state.hh = {}; panier = nouveauPanier(); billet = null;
   }
   else if (reassort) state.forcer = {};   // nouveau stock reçu : on refait confiance au comptage
@@ -2427,10 +2466,10 @@ function confirmerNouveauMatch() {
     if (rapportSeul) {
       forcerChangement = Date.now(); envoyerCloture();
       info('⏳ Le rapport de fin de match n\'est pas encore arrivé au Sheet' + (erreurCloture ? ' (' + erreurCloture + ')' : '')
-        + '. Touche encore « Changer de match » : il est gardé et repartira tout seul.');
+        + '. Il est gardé et repartira tout seul : touche encore « Passer à ce match » pour changer.');
       return;
     }
-    info('⏳ Pas encore arrivé au Sheet : ' + reste.join(', ') + '. Attends le wifi, ou clôture, avant de changer de match.');
+    info('⏳ Pas encore arrivé au Sheet : ' + reste.join(', ') + '. Ne change pas de match tout de suite : attends le wifi, ou termine le comptage de fin de match.');
     return;
   }
   forcerChangement = 0;
@@ -2450,7 +2489,9 @@ function snack(msg, annulable) {
   s.classList.toggle('bas', !!document.querySelector('.overlay.open'));
   s.classList.add('show');
   clearTimeout(snackTimer);
-  snackTimer = setTimeout(() => { s.classList.remove('show'); if (annulable) derniere = null; }, annulable ? DELAI_ANNUL : 2600);
+  // Durée de lecture : ~1 s pour 4 mots, entre 4 et 12 s (un message de 30 mots disparaissait en 2,6 s)
+  const lecture = Math.min(12000, Math.max(4000, String(msg).split(/\s+/).length * 250));
+  snackTimer = setTimeout(() => { s.classList.remove('show'); if (annulable) derniere = null; }, annulable ? Math.max(DELAI_ANNUL, lecture) : lecture);
 }
 function info(msg) { snack(msg, false); }
 function ouvrir(id) { document.getElementById(id).classList.add('open'); }
