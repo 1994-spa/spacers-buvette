@@ -1946,7 +1946,7 @@ function afficherRapport() {
   h += (sansCaisse() ? `<div hidden><input id="cl-fond" value="0"><input id="cl-compte" value="0"><b id="cl-attendu"></b><div id="cl-ecart-box"><b id="cl-ecart"></b><small id="cl-ecart-s"></small></div></div>`
     : `<div class="sec">Clôture de la caisse espèces</div>
     <div class="caisse">
-      <label>Fond de caisse de départ${!cl && fondDefaut() == null ? ' <small style="color:var(--warn)">non déclaré pour ce match : à saisir</small>' : ''}<input class="input" id="cl-fond" inputmode="decimal" placeholder="fond de départ (€)" value="${esc(String(fond ?? ''))}" ${cl ? 'disabled' : ''} oninput="majEcart()"></label>
+      <label>Fond de caisse de départ${!cl && fondDefaut() == null ? ' <small style="color:var(--warn)">non déclaré pour ce match : à saisir</small>' : ''}<input class="input" id="cl-fond" inputmode="decimal" placeholder="à saisir" value="${esc(String(fond ?? ''))}" ${cl ? 'disabled' : ''} oninput="majEcart()"></label>
       <div class="k"><span>Espèces attendues</span><b id="cl-attendu">—</b><small>fond + ventes espèces${totalMouv() ? ' ' + (totalMouv() > 0 ? '+ apports ' : '− retraits ') + fmt(Math.abs(totalMouv())) : ''}</small></div>
       <label>Espèces comptées (fond compris)<input class="input" id="cl-compte" inputmode="decimal" placeholder="total tiroir" value="${esc(String(compte))}" ${cl ? 'disabled' : ''} oninput="majEcart()"></label>
       <div class="k" id="cl-ecart-box"><span>Écart</span><b id="cl-ecart">—</b><small id="cl-ecart-s"></small></div>
@@ -2134,6 +2134,7 @@ function majInventaire() {
 const lireEuros = id => { const v = String(document.getElementById(id).value).replace(/\s/g, '').replace(',', '.'); return v === '' ? null : Number(v); };
 function majEcart() {
   memoBrouillon();
+  renderCaisseChip();   // la pastille 💶 suit le fond saisi (« fond ? » → montant)
   const c0 = cumulTab(), tpe = lireEuros('cl-tpe'), eb = document.getElementById('cl-ecb'), ebx = document.getElementById('cl-ecb-box');
   if (eb) {
     if (tpe == null || isNaN(tpe)) { eb.textContent = '—'; ebx.className = 'k'; document.getElementById('cl-ecb-s').textContent = 'saisir le total du ticket'; }
@@ -2453,6 +2454,7 @@ function appliquerChargement(d, nouveau) {
   const ancien = (state.match && state.match.idMatch) || 'inconnu';   // AVANT d'écraser state.match
   state.match = { eventId: d.match.eventId, idMatch: d.match.idMatch, nom: d.match.nom, date: d.match.date, charge: d.charge, prepa: d.match.prepa, fonds: (d.fonds && typeof d.fonds === 'object') ? d.fonds : {} };
   state.futLitres = d.futLitres || 30;
+  const stocksAvant = JSON.parse(JSON.stringify(state.stocks || {}));   // stock du match quitté, pour l'archive (avant écrasement)
   state.stocks[state.tab] = Object.assign({}, d.stock || {});
   // Stock reçu en cours de match pas encore arrivé au Sheet : on le garde
   (state.reassorts || []).filter(r => !r.envoye && r.buvette === state.tab && r.matchId === d.match.idMatch)
@@ -2464,7 +2466,7 @@ function appliquerChargement(d, nouveau) {
     // n'était pas arrivé au Sheet, c'était perdu sans trace. Deux matchs sont conservés.
     const aArchiver = { clotures: state.clotures || {}, brouillons: state.brouillons || {},
       mouvCaisse: state.mouvCaisse || {}, releves: state.releves || {}, fond: state.fond || {},
-      stocks: state.stocks || {}, archiveLe: new Date().toISOString() };
+      stocks: stocksAvant, archiveLe: new Date().toISOString() };
     const plein = Object.keys(aArchiver.clotures).length || Object.keys(aArchiver.brouillons).length
       || Object.keys(aArchiver.mouvCaisse).length || Object.keys(aArchiver.releves).length;
     state.archives = state.archives || {};
