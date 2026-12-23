@@ -304,19 +304,20 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
   .side{border-left:none;border-top:2px solid var(--border);max-height:46dvh}
   .tiles{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
-@media (max-width:1100px) and (orientation:landscape){:root{--side-w:340px}.net span{display:none}}
+@media (max-width:1100px) and (orientation:landscape){:root{--side-w:340px}.net span{font-size:.72rem;max-width:150px}}
 @media (max-height:640px) and (orientation:landscape){.utils .ubtn{min-height:58px}.gobs button{min-height:46px}.pbtn{min-height:64px}.total b{font-size:2.1rem}}
 /* ── Expérience bénévole : fin de match, caisse, relève, entraînement ── */
 .hbtn .lbl{white-space:nowrap}
 .header .hbtn,.header .net,.train-tag{flex-shrink:0}
 .hbtn.hcaisse{white-space:nowrap}
 .who b{white-space:nowrap}
-@media (max-width:1400px){.net span{display:none}.hbtn .lbl.opt{display:none}}
+@media (max-width:1400px){.net span{font-size:.78rem;max-width:190px;white-space:normal;line-height:1.15}.hbtn .lbl.opt{display:none}}
 .hbtn.hcaisse{background:rgba(74,222,128,.16);border:1px solid rgba(74,222,128,.45);font-variant-numeric:tabular-nums}
 .hbtn.hcaisse.moyen{background:rgba(255,181,71,.2);border-color:rgba(255,181,71,.6);color:#ffd28a}
 .hbtn.hcaisse.bas{background:#c0262d;border-color:#ff6b72;animation:pulse 1.6s ease-in-out infinite}
 .hbtn.fin-on{background:var(--day);color:var(--night)}
 @media (max-width:1180px){.hbtn .lbl{display:none}.header{gap:10px}.logo{height:36px}}
+@media (max-width:1100px){.net span{max-width:125px;font-size:.7rem}}
 @keyframes pulse{0%,100%{box-shadow:0 0 0 0 rgba(255,107,114,.6)}50%{box-shadow:0 0 0 8px rgba(255,107,114,0)}}
 .fin{display:grid;grid-template-columns:1.1fr 1fr .9fr;gap:12px}
 .fin .bloc{border-radius:var(--r-lg);background:var(--surface);border:2px solid var(--border);box-shadow:var(--shadow);padding:10px 12px;display:flex;flex-direction:column;gap:8px}
@@ -600,7 +601,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
   </div>
 </div>
 
-<div class="snack" id="snack" role="status" aria-live="polite"><span id="snack-txt"></span><button id="snack-btn" onclick="annulerDerniere()">↶ Annuler</button></div>
+<div class="snack" id="snack" role="status" aria-live="polite"><span id="snack-txt" onclick="this.parentNode.classList.remove('show')"></span><button id="snack-btn" onclick="annulerDerniere()">↶ Annuler</button></div>
 
 <script>
 // ═══════════════════════════════════════════════════════════════════
@@ -1170,8 +1171,8 @@ function renderPanier() {
   const rows = [];
   CATALOGUE.forEach(p => { const q = panier.lignes[p.ref] || 0; if (q) rows.push(ligneHtml(esc(p.nom), fmt(p.pv) + ' pièce', q, q * p.pv, `retirer('${p.ref}')`, `ajouter('${p.ref}')`)); });
   const g = panier.gob || nouveauxGob();
-  [33, 50].forEach(t => { if (g['s' + t]) rows.push(ligneHtml(`🥤 Gobelet ${t}cl consigné`, '+1 € par gobelet', g['s' + t], g['s' + t] * CONSIGNE, `changeConsigne(-1,${t})`, `changeConsigne(1,${t})`)); });
-  [33, 50].forEach(t => { if (g['r' + t]) rows.push(ligneHtml(`♻️ Gobelet ${t}cl rendu`, 'consigne remboursée', g['r' + t], g['r' + t] * CONSIGNE, `changeRendue(-1,${t})`, `changeRendue(1,${t})`, true)); });
+  [33, 50].forEach(t => { if (g['s' + t]) rows.push(ligneHtml(`🥤 Gobelet ${t === 33 ? 30 : t} cl consigné`, '+1 € par gobelet', g['s' + t], g['s' + t] * CONSIGNE, `changeConsigne(-1,${t})`, `changeConsigne(1,${t})`)); });
+  [33, 50].forEach(t => { if (g['r' + t]) rows.push(ligneHtml(`♻️ Gobelet ${t === 33 ? 30 : t} cl rendu`, 'consigne remboursée', g['r' + t], g['r' + t] * CONSIGNE, `changeRendue(-1,${t})`, `changeRendue(1,${t})`, true)); });
   const off = boissonOfferte(panier.lignes);
   if (off) rows.push(`<div class="line neg remise"><span class="n">🎁 ${esc(prod(off.ref).nom)} offert(e)<small>billet ${esc(billet.profil)} · 1 boisson par billet · consigne payée</small></span><span class="step"></span><span class="m">−${fmt(off.m)}</span></div>`);
   const hhN = hhNb(panier.lignes);
@@ -1243,11 +1244,13 @@ function renderNet() {
   else if (!state.url || !state.token) { n.className = 'net off'; t.textContent = 'Non configurée'; }
   // Un réassort en attente doit se voir : c'est du stock qui manquera au coût matière.
   const sRea = rea ? ` · ${rea} réassort${rea > 1 ? 's' : ''} à envoyer` : '';
-  if (off) { n.className = 'net wait'; t.textContent = (att ? `Hors ligne · ${att} vente${att > 1 ? 's' : ''} gardée${att > 1 ? 's' : ''}` : 'Hors ligne · tout est à jour') + sRea; }
-  else if (att) { n.className = 'net wait'; t.textContent = `Envoi en cours (${att})` + sRea; }
-  else if (rea) { n.className = 'net wait'; t.textContent = `Envoi du stock reçu (${rea})`; }
-  else if (cloturesEnAttente().length) { n.className = 'net wait'; t.textContent = 'Envoi du rapport…'; }
-  else { n.className = 'net ok'; t.textContent = 'Connectée · tout est envoyé'; }
+  // Un rapport d'un match déjà archivé ne concerne plus le bénévole : il est signalé dans le Rapport, pas ici.
+  const rapportMatch = Object.values(state.clotures || {}).some(x => x && !x.envoyee);
+  if (off) { n.className = 'net wait'; t.textContent = (att ? `📶 Pas d'internet · ${att} vente${att > 1 ? 's' : ''} gardée${att > 1 ? 's' : ''}, rien n'est perdu` : '📶 Pas d\'internet · rien en attente') + sRea; }
+  else if (att) { n.className = 'net wait'; t.textContent = `📤 Envoi de ${att} vente${att > 1 ? 's' : ''}… rien à faire` + sRea; }
+  else if (rea) { n.className = 'net wait'; t.textContent = `📤 Envoi du stock reçu (${rea})… rien à faire`; }
+  else if (rapportMatch) { n.className = 'net wait'; t.textContent = '📄 Rapport en route… rien à faire'; }
+  else { n.className = 'net ok'; t.textContent = '✅ Tout est envoyé'; }
 }
 
 // ═══════════════════════════════════════════════════════════════════
@@ -1942,6 +1945,8 @@ function afficherRapport() {
     ${cl ? '' : reassortHtml()}
     ${inventaireHtml(cl)}
     ${cl || !stockSuivi() ? '' : boutonEnregistrer('inv', '💾 Enregistrer l\'inventaire')}`
+    + Object.entries(state.archives || {}).filter(([k, a]) => Object.values((a && a.clotures) || {}).some(x => x && !x.envoyee))
+        .map(([k]) => `<div class="msg warn">📄 Rapport du match ${esc(k)} : pas encore arrivé au Sheet. Il repart tout seul, rien à faire.</div>`).join('')
     + (cl ? `<div class="msg ${cl.envoyee ? 'ok' : 'warn'}">🔒 Caisse clôturée à ${new Date(cl.ts).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })} — ${cl.envoyee ? 'rapport arrivé dans le Sheet ✅' : 'rapport gardé dans la tablette, il partira au retour du wifi 📶'}</div>
           <button class="btn small" style="margin-top:8px" onclick="rouvrirCaisse()">Rouvrir la caisse (corriger le comptage)</button>`
          : `<button class="btn prim" style="width:100%;margin-top:10px;min-height:60px" onclick="cloturerCaisse()">🔒 Clôturer : caisse + inventaire, envoyer le rapport</button>`
@@ -2101,7 +2106,7 @@ function majInventaire() {
     const e = document.getElementById('inv-e-' + p.ref); if (!e) return;
     if (inv[p.ref] == null) { e.textContent = ''; return; }
     const d = Math.round((inv[p.ref] - stockCompte(p.ref)) * 10) / 10;
-    e.textContent = d === 0 ? '✓ juste' : (d > 0 ? '+' : '') + d.toLocaleString('fr-FR') + ' vs théorique';
+    e.textContent = invNonCompte ? 'non compté' : d === 0 ? '✓ juste' : (d > 0 ? '+' : '') + d.toLocaleString('fr-FR') + ' vs théorique';
     e.style.color = d === 0 ? 'var(--ok)' : 'var(--warn)';
   });
 }
@@ -2457,10 +2462,10 @@ function confirmerNouveauMatch() {
     if (rapportSeul) {
       forcerChangement = Date.now(); envoyerCloture();
       info('⏳ Le rapport de fin de match n\'est pas encore arrivé au Sheet' + (erreurCloture ? ' (' + erreurCloture + ')' : '')
-        + '. Touche encore « Changer de match » : il est gardé et repartira tout seul.');
+        + '. Il est gardé et repartira tout seul : touche encore « Passer à ce match » pour changer.');
       return;
     }
-    info('⏳ Pas encore arrivé au Sheet : ' + reste.join(', ') + '. Attends le wifi, ou clôture, avant de changer de match.');
+    info('⏳ Pas encore arrivé au Sheet : ' + reste.join(', ') + '. Ne change pas de match tout de suite : attends le wifi, ou termine le comptage de fin de match.');
     return;
   }
   forcerChangement = 0;
@@ -2480,7 +2485,9 @@ function snack(msg, annulable) {
   s.classList.toggle('bas', !!document.querySelector('.overlay.open'));
   s.classList.add('show');
   clearTimeout(snackTimer);
-  snackTimer = setTimeout(() => { s.classList.remove('show'); if (annulable) derniere = null; }, annulable ? DELAI_ANNUL : 2600);
+  // Durée de lecture : ~1 s pour 4 mots, entre 4 et 12 s (un message de 30 mots disparaissait en 2,6 s)
+  const lecture = Math.min(12000, Math.max(4000, String(msg).split(/\s+/).length * 250));
+  snackTimer = setTimeout(() => { s.classList.remove('show'); if (annulable) derniere = null; }, annulable ? Math.max(DELAI_ANNUL, lecture) : lecture);
 }
 function info(msg) { snack(msg, false); }
 function ouvrir(id) { document.getElementById(id).classList.add('open'); }
