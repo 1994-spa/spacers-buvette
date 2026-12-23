@@ -315,6 +315,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
 .hbtn.hcaisse{background:rgba(74,222,128,.16);border:1px solid rgba(74,222,128,.45);font-variant-numeric:tabular-nums}
 .hbtn.hcaisse.moyen{background:rgba(255,181,71,.2);border-color:rgba(255,181,71,.6);color:#ffd28a}
 .hbtn.hcaisse.bas{background:#c0262d;border-color:#ff6b72;animation:pulse 1.6s ease-in-out infinite}
+.hbtn.hcaisse.inconnu{background:rgba(255,255,255,.1);border:1px dashed rgba(255,255,255,.55);color:#fff}
 .hbtn.fin-on{background:var(--day);color:var(--night)}
 @media (max-width:1180px){.hbtn .lbl{display:none}.header{gap:10px}.logo{height:36px}}
 @media (max-width:1100px){.net span{max-width:125px;font-size:.7rem}}
@@ -332,6 +333,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
 .fin .jauge{justify-content:center;text-align:center}
 .fin .jauge big{font-family:var(--font-display);font-size:2.4rem;line-height:1;font-variant-numeric:tabular-nums}
 .fin .jauge.ok big{color:var(--ok)}.fin .jauge.moyen big{color:var(--warn)}.fin .jauge.bas{background:var(--err-bg);border-color:var(--err)}.fin .jauge.bas big{color:var(--err)}
+.fin .jauge.inconnu big{color:var(--muted)}
 .fin .jauge p{font-size:.85rem;font-weight:700;color:var(--muted);line-height:1.3}
 .tile.autres{align-items:center;justify-content:center;font-weight:900;font-size:1.05rem;color:var(--muted);border-style:dashed;background:transparent;box-shadow:none;text-align:center;gap:4px}
 .tile.autres big{font-size:2rem;line-height:1}
@@ -562,7 +564,8 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
 <div class="overlay" id="m-code">
   <div class="modal" style="max-width:420px;text-align:center">
     <button class="x" onclick="fermer('m-code')" aria-label="Fermer">✕</button>
-    <h3 style="padding:0">🔒 Réservé au responsable</h3>
+    <h3 style="padding:0" id="code-titre">🔒 Réservé au responsable</h3>
+    <p class="hint" id="code-aide" hidden></p>
     <div class="code-pts" id="code-pts"></div>
     <div class="msg err" id="code-err" hidden>Code incorrect</div>
     <div class="pad" id="pad"></div>
@@ -596,7 +599,7 @@ details summary{cursor:pointer;font-weight:800;color:var(--muted);padding:6px 0}
         </div>
       </details>
       <button class="btn" style="min-height:56px" onclick="fermerEtVerrouiller('m-settings')">🔒 Fermer et verrouiller</button>
-      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.23-audit</p>
+      <p class="hint" style="text-align:center">Le match, le stock et la liste des billets se chargent tout seuls dès qu'il y a du wifi.<br>Version 2026.12.23-audit2</p>
     </div>
   </div>
 </div>
@@ -722,7 +725,7 @@ const priceOf = p => p.pv || 0;
 // ÉTAT
 // ═══════════════════════════════════════════════════════════════════
 const state = {
-  tab:'Buvette 1', url:APPS_SCRIPT_URL, token:'', pin:'2627',
+  tab:'Buvette 1', url:APPS_SCRIPT_URL, token:'', pin:'',   // aucun code livré dans le code source : le responsable le définit sur la tablette (un code déjà enregistré est gardé)
   match:null,        // { eventId, idMatch, nom, date, charge, prepa }
   futLitres:30,
   stocks:{},         // { 'Buvette 1': { FUT: fûts, P02_COCA: unités, … } }
@@ -762,7 +765,7 @@ function cumulTab(tab) {
   if (typeof c.nbBenev !== 'number') c.nbBenev = 0;
   return c;
 }
-const CLES = ['tab','url','token','pin','match','futLitres','stocks','billets','cumul','outbox','envoyees','historique','clotures','fond','prix','forcer','reassorts','brouillons','fondsAppliques','mouvCaisse','releves','modeFin','offertes','hh','archives'];
+const CLES = ['tab','url','token','pin','stockCat','match','futLitres','stocks','billets','cumul','outbox','envoyees','historique','clotures','fond','prix','forcer','reassorts','brouillons','fondsAppliques','mouvCaisse','releves','modeFin','offertes','hh','archives'];
 let alerteMemoire = false;
 function save() {
   if (entrainement) return;
@@ -841,6 +844,12 @@ const LITRES = { P01_25:0.3, P01_50:0.5 };
 // Softs servis au verre de 30 cl, tirés de grandes bouteilles : le stock (préparation, inventaire) reste en bouteilles
 const VERRE_SOFT = 0.3;
 const BOUTEILLE_L = { P02_COCA:1.25, P02_COCZ:1.25, P02_ICET:1.25, P02_ORAN:1.5, P02_SCHW:1.5 };
+// Verres servis par bouteille : ceux de 📦 PRODUITS (SERVICES PAR UNITÉ, envoyés par le serveur dans stockCat) pour que
+// la tablette compte comme le Sheet (1,25 L = 4 verres, pas 4,17) ; repli sur le volume ÷ 30 cl tant que rien n'est chargé.
+function verresParBouteille(ref) {
+  const s = (state.stockCat || {})[ref], n = s ? Number(s.services) : 0;
+  return n > 0 ? n : BOUTEILLE_L[ref] / VERRE_SOFT;
+}
 // Formules : 2 verres de 30 cl = 7 €, 2 verres de 50 cl = 10 € (appliquées toutes seules par paire)
 const FORMULES = { P01_25: { n:2, prix:7, nom:'2 bières 30cl' }, P01_50: { n:2, prix:10, nom:'2 bières 50cl' } };
 function stockInit(ref) { return Number((state.stocks[state.tab] || {})[ref]) || 0; }
@@ -853,12 +862,12 @@ function litresRestants(avecPanier) {
   return Math.max(0, Math.round(l * 100) / 100);
 }
 function bouteillesApresVentes(ref) {   // softs : bouteilles restantes (décimales = bouteille entamée)
-  const b = stockInit(ref) - consomme(ref) * VERRE_SOFT / BOUTEILLE_L[ref];
+  const b = stockInit(ref) - consomme(ref) / verresParBouteille(ref);
   return Math.max(0, Math.round(b * 10) / 10);
 }
 function verresSoft(ref, avecPanier) {
   const vendus = consomme(ref) + (avecPanier ? (panier.lignes[ref] || 0) : 0);
-  return Math.max(0, Math.floor((stockInit(ref) * BOUTEILLE_L[ref] + 1e-9) / VERRE_SOFT) - vendus);
+  return Math.max(0, Math.floor(stockInit(ref) * verresParBouteille(ref) + 1e-9) - vendus);
 }
 function stockApresVentes(ref) {
   if (LITRES[ref]) return Math.floor(litresRestants(false) / LITRES[ref] + 1e-9);
@@ -891,11 +900,12 @@ function stockSnapshot() {
 
 // Emplacement des buvettes au Palais des Sports (photos dans lieux/)
 const LIEUX = {
-  'Buvette 1': { lieu: 'Porte 4', detail: 'Coursive, à côté de la porte du Bloc 4', fond: 350 },
-  'Buvette 2': { lieu: 'Porte 6', detail: 'Coursive, à côté de la porte du Bloc 6', fond: 450 },
+  'Buvette 1': { lieu: 'Porte 4', detail: 'Coursive, à côté de la porte du Bloc 4' },
+  'Buvette 2': { lieu: 'Porte 6', detail: 'Coursive, à côté de la porte du Bloc 6' },
   'Buvette 3': { lieu: 'Buvette intérieure', detail: 'Dans la salle, sous la tribune (mur Toulouse Métropole)', sansCaisse: true },
 };
-// fond : fond de caisse de départ de la saison (pré-rempli à la clôture, modifiable ; même réglage dans le Sheet, PIL.FONDS_CAISSE)
+// Aucun fond de caisse « de saison » ici : un fond inventé (350 / 450 €) faussait l'écart de caisse. Le fond vient du Sheet
+// (déclaré par Clément, d.fonds) ou de FONDS_MATCH ; sinon le champ reste vide et doit être saisi à la clôture.
 // Buvette sans caisse espèces : paiement CB uniquement, aucun remboursement de gobelet (renvoi vers les buvettes avec caisse)
 function sansCaisse(t) { return !!(LIEUX[t || state.tab] || {}).sansCaisse; }
 function buvettesAvecCaisse() { return Object.keys(LIEUX).filter(b => !LIEUX[b].sansCaisse).map(b => b.replace('Buvette ', 'B')).join(' et '); }
@@ -1233,7 +1243,8 @@ function renderAlerts() {
       if (d === 0) out.push(['err', `🚨 ${p.nom} épuisé`]);
     });
   }
-  if (!sansCaisse() && caisseTheorique() < SEUIL_CAISSE) out.unshift(['err', `💶 Moins de ${SEUIL_CAISSE} € en caisse : demande de la monnaie au responsable, ou rembourse les gobelets par carte`]);
+  const caisseV = sansCaisse() ? null : caisseTheorique();
+  if (caisseV != null && caisseV < SEUIL_CAISSE) out.unshift(['err', `💶 Moins de ${SEUIL_CAISSE} € en caisse : demande de la monnaie au responsable, ou rembourse les gobelets par carte`]);
   z.innerHTML = out.slice(0, 3).map(([c, t]) => `<div class="alert ${c}">${esc(t)}</div>`).join('');
 }
 
@@ -1306,20 +1317,21 @@ function gobeletRecupere(t, n) {
   defiVerifier(vente);
 }
 // ── 💶 Espèces dans la caisse (théorique) ──
-// Fond de caisse propre à un match (communiqué par Clément avant le match) : prime sur le fond par défaut de LIEUX
+// Fond de caisse propre à un match (communiqué par Clément avant le match). Sans fond déclaré : inconnu (null), jamais inventé.
 const FONDS_MATCH = { 'TOU-21-11': { 'Buvette 1': 400, 'Buvette 2': 500 }, 'PAR-28-11': { 'Buvette 1': 380, 'Buvette 2': 380 },
   // Nice 05/12 : l'ID a pu rester NAN-05-12 (ancien parseur des soirées doubles), les deux clés sont posées.
   'NIC-05-12': { 'Buvette 1': 392.5, 'Buvette 2': 380 }, 'NAN-05-12': { 'Buvette 1': 392.5, 'Buvette 2': 380 },
   'TOU-15-12': { 'Buvette 1': 340, 'Buvette 2': 380 },   // Tourcoing 15/12 — Clément, 10/12/2026
   'POI-17-12': { 'Buvette 1': 350, 'Buvette 2': 370 } };  // Poitiers 17/12 — Clément, 17/12/2026
-// Fond du match : d'abord celui déclaré dans le Sheet (envoyé au chargement), puis FONDS_MATCH, puis LIEUX.
+// Fond du match : d'abord celui déclaré dans le Sheet (envoyé au chargement), puis FONDS_MATCH. Rien d'autre.
 function fondsDuMatch() {
   const srv = (state.match && state.match.fonds) || {};
   return Object.assign({}, FONDS_MATCH[state.match ? state.match.idMatch : ''] || {}, srv);
 }
+const nombreOuNull = v => { if (v == null || String(v).trim() === '') return null; const n = Number(String(v).replace(/\s/g, '').replace(',', '.')); return isNaN(n) ? null : n; };
 function fondDefaut() {
-  const m = fondsDuMatch();
-  return m[state.tab] ?? (LIEUX[state.tab] || {}).fond ?? state.fond[state.tab] ?? 0;
+  if (sansCaisse()) return 0;
+  return nombreOuNull(fondsDuMatch()[state.tab]);
 }
 // Un fond déjà gardé dans les saisies de fin de match (Rapport ouvert avant la mise à jour du fond) masquait le fond du match :
 // on l'efface une seule fois par match, buvette et montant ; une saisie faite ensuite par le responsable est respectée.
@@ -1339,27 +1351,30 @@ function appliquerFondsMatch() {
 }
 const SEUIL_CAISSE = 50;
 function totalMouv(tab) { return Math.round(((state.mouvCaisse || {})[tab || state.tab] || []).reduce((s, m) => s + m.montant, 0) * 100) / 100; }
+// null = fond inconnu (ni déclaré pour le match, ni saisi au Rapport)
 function fondDepart() {
-  const b = brouillon(), f = Number(String(b.fond ?? '').replace(',', '.'));
-  if (b.fond != null && b.fond !== '' && !isNaN(f)) return f;
-  return fondDefaut();
+  const f = nombreOuNull(brouillon().fond);
+  return f != null ? f : fondDefaut();
 }
-function caisseTheorique() { return Math.round((fondDepart() + cumulTab().esp + totalMouv()) * 100) / 100; }
+// null tant que le fond est inconnu : on n'affiche pas un montant faux et on ne déclenche pas d'alerte « caisse basse »
+function caisseTheorique() { const f = fondDepart(); return f == null ? null : Math.round((f + cumulTab().esp + totalMouv()) * 100) / 100; }
+const caisseTxt = v => v == null ? 'fond ?' : fmt(v);
 function niveauCaisse(v) { return v < SEUIL_CAISSE ? 'bas' : v < SEUIL_CAISSE * 2 ? 'moyen' : 'ok'; }
 function renderCaisseChip() {
   const b = document.getElementById('h-caisse');
   b.hidden = sansCaisse();
   if (b.hidden) return;
   const v = caisseTheorique();
-  document.getElementById('h-caisse-v').textContent = '≈ ' + Math.round(v) + ' €';
-  b.className = 'hbtn hcaisse ' + niveauCaisse(v);
+  document.getElementById('h-caisse-v').textContent = v == null ? 'fond ?' : '≈ ' + Math.round(v) + ' €';
+  b.className = 'hbtn hcaisse ' + (v == null ? 'inconnu' : niveauCaisse(v));
+  b.title = v == null ? 'Fond de caisse non déclaré : à saisir dans le Rapport' : '';
 }
 let sensMouv = 0;
 function ouvrirMouvCaisse() {
   sensMouv = 0; choisirMouv(0);
-  document.getElementById('mouv-theo').textContent = fmt(caisseTheorique());
-  const c = cumulTab();
-  document.getElementById('mouv-detail').textContent = `Fond de départ ${fmt(fondDepart())} · ventes et remboursements en espèces ${c.esp < 0 ? '−' : '+'}${fmt(Math.abs(c.esp))}`
+  document.getElementById('mouv-theo').textContent = caisseTxt(caisseTheorique());
+  const c = cumulTab(), fd = fondDepart();
+  document.getElementById('mouv-detail').textContent = `Fond de départ ${fd == null ? 'non déclaré (à saisir dans le Rapport)' : fmt(fd)} · ventes et remboursements en espèces ${c.esp < 0 ? '−' : '+'}${fmt(Math.abs(c.esp))}`
     + (totalMouv() ? ` · retraits / apports ${totalMouv() < 0 ? '−' : '+'}${fmt(Math.abs(totalMouv()))}` : '');
   const l = (state.mouvCaisse[state.tab] || []);
   document.getElementById('mouv-liste').innerHTML = l.length ? l.map((m, i) => `<div><span>${new Date(m.ts).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })} · ${m.montant < 0 ? '➖ argent pris' : '➕ monnaie apportée'}</span><b>${fmt(Math.abs(m.montant))} <button class="btn small" onclick="retirerMouv(${i})">✕</button></b></div>`).join('') : '';
@@ -1394,12 +1409,12 @@ function renderFin() {
   f.hidden = !state.modeFin;
   if (f.hidden) return;
   const ligne = (t, fn, ns) => `<div class="ligne"><b>${t === 33 ? 30 : 50}<small>cl</small></b>${ns.map(n => `<button onclick="${fn}(${t},${n})">×${n}</button>`).join('')}</div>`;
-  const v = caisseTheorique(), niv = niveauCaisse(v);
+  const v = caisseTheorique(), niv = v == null ? 'inconnu' : niveauCaisse(v);
   f.innerHTML = (sansCaisse() ? `<div class="bloc"><h4>♻️ Remboursements<small>pas de caisse ici</small></h4><p class="hint">Les gobelets se remboursent à ${buvettesAvecCaisse()}. Ici, ramasse-les et note-les avec 🫙.</p></div>`
       : `<div class="bloc rend"><h4>♻️ Rendre des gobelets<small>1 € par gobelet</small></h4>${ligne(33, 'rendreGobelets', [1, 2, 5])}${ligne(50, 'rendreGobelets', [1, 2, 5])}</div>`)
     + `<div class="bloc"><h4>🫙 Récupérés<small>sans rendre 1 €</small></h4>${ligne(33, 'gobeletRecupere', [1, 5, 10])}${ligne(50, 'gobeletRecupere', [1, 5, 10])}</div>`
     + (sansCaisse() ? `<div class="bloc jauge ok"><big>💳</big><p>CB uniquement à cette buvette</p></div>`
-      : `<button class="bloc jauge ${niv}" onclick="ouvrirMouvCaisse()"><span>💶 Dans la caisse</span><big>≈ ${Math.round(v)} €</big><p>${niv === 'bas' ? 'Presque vide : demande de la monnaie au responsable 🙋' : niv === 'moyen' ? 'Ça baisse : pense à prévenir le responsable' : 'Tout va bien 👍'}</p></button>`);
+      : `<button class="bloc jauge ${niv}" onclick="ouvrirMouvCaisse()"><span>💶 Dans la caisse</span><big>${v == null ? 'fond ?' : '≈ ' + Math.round(v) + ' €'}</big><p>${niv === 'inconnu' ? 'Fond de caisse non déclaré : le responsable le saisit dans le Rapport' : niv === 'bas' ? 'Presque vide : demande de la monnaie au responsable 🙋' : niv === 'moyen' ? 'Ça baisse : pense à prévenir le responsable' : 'Tout va bien 👍'}</p></button>`);
 }
 
 // ── ↻ Même commande ──
@@ -1429,7 +1444,7 @@ function ouvrirReleve() {
     : 'Depuis le début du match :';
   const bas = stockSuivi() ? suivis().filter(p => aStock(p.ref) && stockDispo(p.ref) <= p.seuil).map(p => p.nom + ' (' + stockDispo(p.ref) + ')') : [];
   const lignes = [
-    ['🧾 Ventes', d('ventes')], ['💳 CB', fmt(d('cb'))]].concat(sansCaisse() ? [] : [['💶 Espèces (ventes − remboursements)', fmt(d('esp'))], ['💶 Dans la caisse maintenant', '≈ ' + fmt(caisseTheorique())]])
+    ['🧾 Ventes', d('ventes')], ['💳 CB', fmt(d('cb'))]].concat(sansCaisse() ? [] : [['💶 Espèces (ventes − remboursements)', fmt(d('esp'))], ['💶 Dans la caisse maintenant', caisseTheorique() == null ? 'fond ?' : '≈ ' + fmt(caisseTheorique())]])
     .concat([['🥤 Gobelets donnés / rendus / récupérés', `${dg('s33') + dg('s50')} / ${dg('r33') + dg('r50')} / ${dg('l33') + dg('l50')}`]])
     .concat(bas.length ? [['⚠️ Bientôt vide', bas.join(', ')]] : [['📦 Stock', 'rien de critique 👍']]);
   document.getElementById('releve-bilan').innerHTML = lignes.map(([a, b]) => `<div><span>${esc(a)}</span><b>${esc(String(b))}</b></div>`).join('');
@@ -1918,7 +1933,7 @@ function openBilan() { avecCode(afficherRapport); }
 function afficherRapport() {
   const c = cumulTab(), cl = state.clotures[state.tab], b = cl ? {} : brouillon();
   if (!cl) invNonCompte = !!b.nc;
-  const fond = cl ? cl.fond : (b.fond ?? fondDefaut());
+  const fond = cl ? cl.fond : (b.fond ?? fondDefaut() ?? '');
   const compte = cl ? cl.compte : (b.compte ?? ''), tpeVal = cl ? (cl.tpe ?? '') : (b.tpe ?? ''), tpeId = cl ? cl.tpeId : b.tpeId;
   document.getElementById('bilan-titre').textContent = '📊 Rapport ' + state.tab + (state.match ? ' · ' + state.match.nom : '');
   let h = `<div class="kpis">
@@ -1931,7 +1946,7 @@ function afficherRapport() {
   h += (sansCaisse() ? `<div hidden><input id="cl-fond" value="0"><input id="cl-compte" value="0"><b id="cl-attendu"></b><div id="cl-ecart-box"><b id="cl-ecart"></b><small id="cl-ecart-s"></small></div></div>`
     : `<div class="sec">Clôture de la caisse espèces</div>
     <div class="caisse">
-      <label>Fond de caisse<input class="input" id="cl-fond" inputmode="decimal" value="${fond}" ${cl ? 'disabled' : ''} oninput="majEcart()"></label>
+      <label>Fond de caisse de départ${!cl && fondDefaut() == null ? ' <small style="color:var(--warn)">non déclaré pour ce match : à saisir</small>' : ''}<input class="input" id="cl-fond" inputmode="decimal" placeholder="fond de départ (€)" value="${esc(String(fond ?? ''))}" ${cl ? 'disabled' : ''} oninput="majEcart()"></label>
       <div class="k"><span>Espèces attendues</span><b id="cl-attendu">—</b><small>fond + ventes espèces${totalMouv() ? ' ' + (totalMouv() > 0 ? '+ apports ' : '− retraits ') + fmt(Math.abs(totalMouv())) : ''}</small></div>
       <label>Espèces comptées (fond compris)<input class="input" id="cl-compte" inputmode="decimal" placeholder="total tiroir" value="${esc(String(compte))}" ${cl ? 'disabled' : ''} oninput="majEcart()"></label>
       <div class="k" id="cl-ecart-box"><span>Écart</span><b id="cl-ecart">—</b><small id="cl-ecart-s"></small></div>
@@ -1970,11 +1985,13 @@ function afficherRapport() {
   h += `</div></div></div>`;
   const hist = state.historique.filter(x => x.buvette === state.tab).slice(0, 8);
   if (hist.length) {
-    h += `<div class="sec">Dernières ventes (erreur ? annule-la ici)</div><div class="rows">`;
+    // Caisse clôturée : plus de bouton Annuler (l'annulation fausserait le rapport déjà envoyé) ; on passe par « Rouvrir la caisse ».
+    const fermee = !!(state.clotures || {})[state.tab];
+    h += `<div class="sec">Dernières ventes${fermee ? ' (caisse clôturée : rouvre-la pour annuler)' : ' (erreur ? annule-la ici)'}</div><div class="rows">`;
     h += hist.map(x => {
       const det = Object.entries(x.lignes).map(([r, q]) => q + ' ' + (prod(r).nom || r)).join(', ') || 'gobelets';
       const heure = new Date(x.ts).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' });
-      return `<div><span class="${x.annulee ? 'barre' : ''}">${heure} · ${esc(det)} · ${x.paiement === 'CB' ? '💳' : x.paiement === 'BENEVOLE' ? '🙋 bénévole' : x.paiement === 'NON_REMB' ? '🚫 pas remboursé (plus d\'espèces)' : x.paiement === 'LAISSE' ? '🫙 récupéré sans remboursement' : '💶'} ${x.paiement === 'NON_REMB' ? ((x.gob.n33 || 0) + (x.gob.n50 || 0)) + ' gob.' : x.paiement === 'LAISSE' ? ((x.gob.l33 || 0) + (x.gob.l50 || 0)) + ' gob.' : fmt(x.total)}${x.billet ? ' · 🎫' : ''}</span>${x.annulee ? '<b>annulée</b>' : `<button class="btn small" onclick="annulerVente('${x.id}')">↶ Annuler</button>`}</div>`;
+      return `<div><span class="${x.annulee ? 'barre' : ''}">${heure} · ${esc(det)} · ${x.paiement === 'CB' ? '💳' : x.paiement === 'BENEVOLE' ? '🙋 bénévole' : x.paiement === 'NON_REMB' ? '🚫 pas remboursé (plus d\'espèces)' : x.paiement === 'LAISSE' ? '🫙 récupéré sans remboursement' : '💶'} ${x.paiement === 'NON_REMB' ? ((x.gob.n33 || 0) + (x.gob.n50 || 0)) + ' gob.' : x.paiement === 'LAISSE' ? ((x.gob.l33 || 0) + (x.gob.l50 || 0)) + ' gob.' : fmt(x.total)}${x.billet ? ' · 🎫' : ''}</span>${x.annulee ? '<b>annulée</b>' : fermee ? '<b title="Caisse clôturée">🔒</b>' : `<button class="btn small" onclick="annulerVente('${x.id}')">↶ Annuler</button>`}</div>`;
     }).join('') + '</div>';
   }
   const reaAtt = reassortsEnAttente();
@@ -2123,10 +2140,11 @@ function majEcart() {
     else { const d = Math.round((tpe - c0.cb) * 100) / 100; eb.textContent = (d > 0 ? '+' : d < 0 ? '−' : '') + fmt(Math.abs(d)); ebx.className = 'k ' + (d === 0 ? 'juste' : Math.abs(d) <= 2 ? 'leger' : 'fort');
       document.getElementById('cl-ecb-s').textContent = d === 0 ? 'CB juste 👍' : d > 0 ? 'TPE au-dessus de la tablette' : 'paiements CB non passés au TPE ?'; }
   }
-  const c = cumulTab(), fond = lireEuros('cl-fond') || 0, compte = lireEuros('cl-compte');
+  const c = cumulTab(), fond = lireEuros('cl-fond'), compte = lireEuros('cl-compte');
+  const e = document.getElementById('cl-ecart'), box = document.getElementById('cl-ecart-box'), sub = document.getElementById('cl-ecart-s');
+  if (fond == null || isNaN(fond)) { document.getElementById('cl-attendu').textContent = '—'; e.textContent = '—'; box.className = 'k'; sub.textContent = 'indique d\'abord le fond de caisse de départ'; return; }
   const attendu = Math.round((fond + c.esp + totalMouv()) * 100) / 100;
   document.getElementById('cl-attendu').textContent = fmt(attendu);
-  const e = document.getElementById('cl-ecart'), box = document.getElementById('cl-ecart-box'), sub = document.getElementById('cl-ecart-s');
   if (compte == null || isNaN(compte)) { e.textContent = '—'; box.className = 'k'; sub.textContent = 'saisir le comptage'; return; }
   const ecart = Math.round((compte - attendu) * 100) / 100;
   e.textContent = (ecart > 0 ? '+' : ecart < 0 ? '−' : '') + fmt(Math.abs(ecart));
@@ -2135,7 +2153,9 @@ function majEcart() {
 }
 function cloturerCaisse() {
   if (entrainement) { info('🎓 Pas de clôture pendant l\'entraînement'); return; }
-  const c = cumulTab(), fond = lireEuros('cl-fond') || 0, compte = lireEuros('cl-compte');
+  const c = cumulTab(), fond = sansCaisse() ? 0 : lireEuros('cl-fond'), compte = lireEuros('cl-compte');
+  // Fond obligatoire aux buvettes avec caisse : sans lui, l'écart de caisse est faux (plus de fond inventé).
+  if (fond == null || isNaN(fond) || fond < 0) { info('💶 Indique le fond de caisse de départ'); document.getElementById('cl-fond').focus(); return; }
   if (compte == null || isNaN(compte)) { info('Saisis d\'abord les espèces comptées'); document.getElementById('cl-compte').focus(); return; }
   const tpe = lireEuros('cl-tpe');
   if (c.nbCb > 0 && (tpe == null || isNaN(tpe))) { info('Saisis le total du ticket de fin du TPE'); document.getElementById('cl-tpe').focus(); return; }
@@ -2299,12 +2319,23 @@ function fermerAide() { try { localStorage.setItem('buvette_aide_vue', '1'); } c
 let deverrouilleJusqua = 0, codeSaisi = '';
 let apresCode = null;
 function openSettings() { avecCode(ouvrirReglages); }
+// Pas de code sur la tablette (aucun code par défaut n'est livré) : le responsable en choisit un, tapé deux fois.
+let codeNouveau = null;   // null = vérification ; '' = 1re saisie du nouveau code ; '1234' = confirmation attendue
 function avecCode(fn) {
-  if (state.pin && Date.now() > deverrouilleJusqua) { apresCode = fn; demanderCode(); return; }
+  if (!state.pin) { apresCode = fn; codeNouveau = ''; demanderCode(); return; }
+  if (Date.now() > deverrouilleJusqua) { apresCode = fn; codeNouveau = null; demanderCode(); return; }
   fn();
+}
+function titreCode() {
+  const def = codeNouveau !== null;
+  document.getElementById('code-titre').textContent = !def ? '🔒 Réservé au responsable' : codeNouveau ? '🔐 Confirme le nouveau code' : '🔐 Responsable : choisis le code de la tablette';
+  const a = document.getElementById('code-aide');
+  a.hidden = !def;
+  a.textContent = def ? (codeNouveau ? 'Tape-le une seconde fois.' : 'Aucun code n\'est réglé sur cette tablette. Choisis 4 chiffres (à garder pour toi) : ils protègeront le Rapport, la clôture et les réglages.') : '';
 }
 function demanderCode() {
   codeSaisi = '';
+  titreCode();
   document.getElementById('code-err').hidden = true;
   document.getElementById('pad').innerHTML = [1,2,3,4,5,6,7,8,9,'',0,'⌫'].map(k => k === '' ? '<span></span>'
     : `<button onclick="toucheCode('${k}')">${k}</button>`).join('');
@@ -2316,8 +2347,16 @@ function toucheCode(k) {
   if (k === '⌫') codeSaisi = codeSaisi.slice(0, -1); else if (codeSaisi.length < 4) codeSaisi += k;
   majPoints();
   if (codeSaisi.length < 4) return;
+  if (codeNouveau !== null) {
+    if (!codeNouveau) { codeNouveau = codeSaisi; codeSaisi = ''; titreCode(); setTimeout(majPoints, 200); return; }
+    if (codeSaisi !== codeNouveau) { vibre([80, 60, 80]); const e = document.getElementById('code-err'); e.textContent = 'Les deux codes sont différents : recommence'; e.hidden = false; codeNouveau = ''; codeSaisi = ''; titreCode(); setTimeout(majPoints, 300); return; }
+    state.pin = codeNouveau; codeNouveau = null; save();
+    document.getElementById('code-err').textContent = 'Code incorrect';
+    deverrouilleJusqua = Date.now() + 120000; fermer('m-code'); info('🔒 Code de la tablette enregistré');
+    const f = apresCode; apresCode = null; (f || ouvrirReglages)(); return;
+  }
   if (codeSaisi === state.pin) { deverrouilleJusqua = Date.now() + 120000; fermer('m-code'); const f = apresCode; apresCode = null; (f || ouvrirReglages)(); }
-  else { vibre([80, 60, 80]); document.getElementById('code-err').hidden = false; codeSaisi = ''; setTimeout(majPoints, 300); }
+  else { vibre([80, 60, 80]); const e = document.getElementById('code-err'); e.textContent = 'Code incorrect'; e.hidden = false; codeSaisi = ''; setTimeout(majPoints, 300); }
 }
 function ouvrirReglages() {
   renderSeg();
@@ -2388,6 +2427,7 @@ async function chargerMatch(auto) {
       return;
     }
     if (d.produits && Object.keys(d.produits).length && panierVide()) { state.prix = d.produits; appliquerPrix(); renderTiles(); }
+    if (d.stockCat && typeof d.stockCat === 'object' && Object.keys(d.stockCat).length) state.stockCat = d.stockCat;
     if (auto && !nouveau && state.match && state.match.prepa === d.match.prepa) {
       if (d.billetsOk) { const m = {}; (d.billets || []).forEach(([code, id, tarif, nom, profil]) => { m[code] = [id, tarif, nom || '', profil || '']; }); state.billets = m; }
       if (d.fonds && typeof d.fonds === 'object') { state.match.fonds = d.fonds; appliquerFondsMatch(); }
@@ -2485,6 +2525,7 @@ let snackTimer = null;
 function snack(msg, annulable) {
   const s = document.getElementById('snack');
   document.getElementById('snack-txt').textContent = msg;
+  if (annulable && (state.clotures || {})[state.tab]) annulable = false;   // caisse clôturée : pas de bouton Annuler
   s.classList.toggle('info', !annulable);
   s.classList.toggle('bas', !!document.querySelector('.overlay.open'));
   s.classList.add('show');
