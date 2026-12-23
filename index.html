@@ -1237,6 +1237,7 @@ function renderAlerts() {
   z.innerHTML = out.slice(0, 3).map(([c, t]) => `<div class="alert ${c}">${esc(t)}</div>`).join('');
 }
 
+let erreurCloture = '', erreurVentes = '';   // dernières raisons d'échec d'envoi, affichées au bénévole
 function renderNet() {
   const n = document.getElementById('net'), t = document.getElementById('net-txt');
   const off = navigator.onLine === false, att = state.outbox.length, rea = reassortsEnAttente();
@@ -1247,6 +1248,7 @@ function renderNet() {
   // Un rapport d'un match déjà archivé ne concerne plus le bénévole : il est signalé dans le Rapport, pas ici.
   const rapportMatch = Object.values(state.clotures || {}).some(x => x && !x.envoyee);
   if (off) { n.className = 'net wait'; t.textContent = (att ? `📶 Pas d'internet · ${att} vente${att > 1 ? 's' : ''} gardée${att > 1 ? 's' : ''}, rien n'est perdu` : '📶 Pas d\'internet · rien en attente') + sRea; }
+  else if (att && erreurVentes) { n.className = 'net off'; t.textContent = `⛔ ${erreurVentes} : appelle le responsable (rescanner le QR de configuration)`; }
   else if (att) { n.className = 'net wait'; t.textContent = `📤 Envoi de ${att} vente${att > 1 ? 's' : ''}… rien à faire` + sRea; }
   else if (rea) { n.className = 'net wait'; t.textContent = `📤 Envoi du stock reçu (${rea})… rien à faire`; }
   else if (rapportMatch) { n.className = 'net wait'; t.textContent = '📄 Rapport en route… rien à faire'; }
@@ -1667,6 +1669,7 @@ function annulerDerniere() { if (derniere) annulerVente(derniere); }
 function annulerVente(id) {
   const h = state.historique.find(x => x.id === id);
   if (!h || h.annulee) return;
+  if (state.clotures && state.clotures[h.buvette || state.tab]) { info('🔒 Caisse clôturée. Pour annuler une vente : Rapport → « Rouvrir la caisse ».'); return; }
   const i = state.outbox.findIndex(v => v.id === id);
   if (i >= 0 && !enVol.has(id)) state.outbox.splice(i, 1);
   else {
@@ -1707,9 +1710,10 @@ async function envoyerVentes() {
     if (res.status !== 'ok') throw new Error(res.message || 'refus');
     const recus = new Set(res.recus || []);
     state.outbox = state.outbox.filter(v => !recus.has(v.id));
+    erreurVentes = '';
     state.envoyees += recus.size;
     save();
-  } catch(e) { /* réseau coupé : on réessaiera */ }
+  } catch(e) { erreurVentes = /jeton/i.test(String(e && e.message)) ? String(e.message) : ''; }   // réseau coupé : on réessaiera ; un refus du Sheet est affiché
   finally {
     enVol = new Set();
     envoiEnCours = false;
@@ -1947,7 +1951,7 @@ function afficherRapport() {
     ${cl || !stockSuivi() ? '' : boutonEnregistrer('inv', '💾 Enregistrer l\'inventaire')}`
     + Object.entries(state.archives || {}).filter(([k, a]) => Object.values((a && a.clotures) || {}).some(x => x && !x.envoyee))
         .map(([k]) => `<div class="msg warn">📄 Rapport du match ${esc(k)} : pas encore arrivé au Sheet. Il repart tout seul, rien à faire.</div>`).join('')
-    + (cl ? `<div class="msg ${cl.envoyee ? 'ok' : 'warn'}">🔒 Caisse clôturée à ${new Date(cl.ts).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })} — ${cl.envoyee ? 'rapport arrivé dans le Sheet ✅' : 'rapport gardé dans la tablette, il partira au retour du wifi 📶'}</div>
+    + (cl ? `<div class="msg ${cl.envoyee ? 'ok' : 'warn'}">🔒 Caisse clôturée à ${new Date(cl.ts).toLocaleTimeString('fr-FR', { hour:'2-digit', minute:'2-digit' })} — ${cl.envoyee ? 'rapport arrivé dans le Sheet ✅' : 'rapport gardé dans la tablette, il repart tout seul' + (erreurCloture ? ' (dernier essai : ' + esc(erreurCloture) + ')' : ' 📶')}</div>
           <button class="btn small" style="margin-top:8px" onclick="rouvrirCaisse()">Rouvrir la caisse (corriger le comptage)</button>`
          : `<button class="btn prim" style="width:100%;margin-top:10px;min-height:60px" onclick="cloturerCaisse()">🔒 Clôturer : caisse + inventaire, envoyer le rapport</button>`
            + (stockSuivi() ? `<button class="btn" style="width:100%;margin-top:8px;min-height:54px" onclick="cloturerCaisseSeule()">💶 Clôturer la caisse seulement<small style="display:block;font-weight:600">déclare le comptage de marchandise <b>raté</b> : on garde le stock théorique, sans inventer de casse. Corrigeable au tableau de bord.</small></button>` : ''));
@@ -2215,7 +2219,7 @@ function ajouterReassort() {
   if (!Object.keys(ajout).length) { info('Indique la quantité reçue'); return; }
   const st = state.stocks[state.tab] = state.stocks[state.tab] || {};
   Object.entries(ajout).forEach(([r, q]) => { st[r] = Math.round(((Number(st[r]) || 0) + q) * 100) / 100; delete (state.forcer || {})[r]; });
-  state.reassorts.push({ id: state.tab.replace(/\D/g, '') + '-RE-' + Date.now().toString(36), ts: new Date().toISOString(),
+  if (!entrainement) state.reassorts.push({ id: state.tab.replace(/\D/g, '') + '-RE-' + Date.now().toString(36), ts: new Date().toISOString(),
     eventId: state.match.eventId, matchId: state.match.idMatch, buvette: state.tab, ajout, envoye: false });
   save(); renderAll(); afficherRapport();
   info('📦 Stock ajouté à ' + state.tab);
@@ -2227,6 +2231,7 @@ function reassortsEnAttente() { return (state.reassorts || []).filter(x => !x.en
 let tpeConfirme = '';   // confirmation explicite d'un terminal inhabituel (bug 12)
 let reassortEnCours = false;
 async function envoyerReassorts() {
+  if (entrainement) { renderNet(); return; }   // mode entraînement : rien ne part au Sheet
   const r = state.reassorts.find(x => !x.envoye);
   if (!r || reassortEnCours || !state.url || !state.token) { renderNet(); return; }
   reassortEnCours = true;
@@ -2262,7 +2267,6 @@ function cloturesEnAttente() {
   Object.values(state.archives || {}).forEach(a => { if (a && a.clotures) l.push(...Object.values(a.clotures)); });
   return l.filter(x => x && !x.envoyee);
 }
-let erreurCloture = '';
 let clotureEnVol = false;
 async function envoyerCloture() {
   envoyerReassorts();
